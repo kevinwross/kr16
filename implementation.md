@@ -3833,3 +3833,5 @@ The two golden containers (`exec_min.kr16`, `rel_min.o`) were deleted from track
 
 The repository points at the family build guide. `AGENTS.local.md` now opens with a Family build guide section naming `docs/kr-build-instructions.md` (or the sibling path in a WSL mirror), so a session that starts a build finds the preset names, gate flags, prefixes and the generated test images before configuring. Documentation only: no build.
 
+- **2026-11-28T14:19:05-08:00** — `krc_cycles()` returns timer 0's up-counter. A stopped timer does not count, so the first call starts it with prescale 0 and its interrupt off; a program that needs timer 0 for interrupts must configure it first.
+
