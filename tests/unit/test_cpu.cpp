@@ -442,3 +442,81 @@ TEST_CASE("illegal instruction takes vector 0") {
     CHECK(cpu.pc() == 0x0200);
     CHECK(cpu.reg(5) == 0xEFFC);
 }
+
+TEST_CASE("an unhandled divide by zero records the fault") {
+    kr16::FlatMemory memory;
+    kr16::Cpu cpu;
+    cpu.set_pc(0x0100);
+    cpu.set_reg(0, 1);
+    cpu.set_reg(1, 0);
+    emit(memory, 0x0100, alu(kr16::Op::Div, 0, 1));
+    CHECK(cpu.step(memory) == 7);
+    CHECK(cpu.halted());
+    REQUIRE(cpu.fault().valid);
+    CHECK(cpu.fault().vector == 2);
+    CHECK(cpu.fault().pc == 0x0100);
+    CHECK(cpu.fault().trap == 0xFFFF);
+}
+
+TEST_CASE("an odd fetch records vector 5 and the PC") {
+    kr16::FlatMemory memory;
+    kr16::Cpu cpu;
+    cpu.set_pc(0x0101);
+    CHECK(cpu.step(memory) == 7);
+    REQUIRE(cpu.fault().valid);
+    CHECK(cpu.fault().vector == 5);
+    CHECK(cpu.fault().pc == 0x0101);
+}
+
+TEST_CASE("a zero-entry TRAP records its number and PC") {
+    kr16::FlatMemory memory;
+    kr16::Cpu cpu;
+    cpu.set_pc(0x0100);
+    kr16::Instruction trap;
+    trap.op = kr16::Op::Trap;
+    trap.n = 119;
+    emit(memory, 0x0100, trap);
+    CHECK(cpu.step(memory) == 4);
+    CHECK(cpu.halted());
+    REQUIRE(cpu.fault().valid);
+    CHECK(cpu.fault().vector == 0);
+    CHECK(cpu.fault().pc == 0x0100);
+    CHECK(cpu.fault().trap == 119);
+}
+
+TEST_CASE("a handled exception does not record a fault") {
+    kr16::FlatMemory memory;
+    kr16::Cpu cpu;
+    memory.write16(4, 0x0300);  // vector 2 handler
+    cpu.set_pc(0x0100);
+    cpu.set_reg(0, 1);
+    cpu.set_reg(1, 0);
+    emit(memory, 0x0100, alu(kr16::Op::Div, 0, 1));
+    (void)cpu.step(memory);
+    CHECK_FALSE(cpu.halted());
+    CHECK_FALSE(cpu.fault().valid);
+    CHECK(cpu.pc() == 0x0300);
+}
+
+TEST_CASE("HLT leaves the fault record invalid, and reset clears it") {
+    kr16::FlatMemory memory;
+    {
+        kr16::Cpu cpu;
+        cpu.set_pc(0x0100);
+        kr16::Instruction hlt;
+        hlt.op = kr16::Op::Hlt;
+        emit(memory, 0x0100, hlt);
+        (void)cpu.step(memory);
+        CHECK(cpu.halted());
+        CHECK_FALSE(cpu.fault().valid);
+    }
+    kr16::Cpu cpu;
+    cpu.set_pc(0x0100);
+    cpu.set_reg(0, 1);
+    cpu.set_reg(1, 0);
+    emit(memory, 0x0100, alu(kr16::Op::Div, 0, 1));
+    (void)cpu.step(memory);
+    REQUIRE(cpu.fault().valid);
+    cpu.reset();
+    CHECK_FALSE(cpu.fault().valid);
+}

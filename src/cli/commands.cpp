@@ -202,6 +202,7 @@ Options:
   --raw                treat the program as a flat binary
   --base <addr>        raw load address (default: 0x0100)
   --bios <path>        load a 3.75 KiB BIOS ROM
+  --symbols <path>     label a fault report from a krc --dump-symbols listing
   --no-bios            start directly at the image entry point
   --max-cycles <n>     stop after n cycles (default: unlimited; 0 = unlimited)
   --max-steps <n>      alias for --max-cycles
@@ -522,6 +523,12 @@ int run_vm_command(int argc, char** argv) {
                 return 2;
             }
             options.bios_path = argv[i];
+        } else if (argument == "--symbols") {
+            if (++i >= argc) {
+                std::cerr << "kr16 vm: --symbols needs a path\n";
+                return 2;
+            }
+            options.symbols_path = argv[i];
         } else if (argument == "--no-bios") {
             options.no_bios = true;
         } else if (argument == "--watch") {
@@ -680,7 +687,9 @@ int run_vm_command(int argc, char** argv) {
     if (result.timed_out) {
         std::cerr << "kr16 vm: maximum cycle count reached\n";
     }
-    if (!result.error.empty()) {
+    if (result.fault.valid) {
+        std::cerr << result.fault.text;
+    } else if (!result.error.empty()) {
         std::cerr << "kr16 vm: " << result.error << '\n';
     }
     return result.exit_code;

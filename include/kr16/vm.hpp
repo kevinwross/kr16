@@ -10,6 +10,7 @@ struct VmOptions {
     bool raw = false;
     std::uint16_t base = 0x0100;
     std::string bios_path;
+    std::string symbols_path;
     bool no_bios = false;
     std::uint64_t max_cycles = 0;
     bool headless = false;
@@ -40,6 +41,37 @@ struct VmResult {
     std::string trace;
     std::string syscall_trace;
     std::string error;
+
+    // A stop caused by an unhandled fault. `text` is the formatted report the CLI
+    // prints; the fields exist so a caller can assert on the parts.
+    struct FaultFrame {
+        std::uint16_t pc = 0;
+        std::string label;
+    };
+    struct FaultCandidate {
+        std::uint16_t offset = 0;
+        std::uint16_t address = 0;
+        std::string label;
+    };
+    struct FaultReport {
+        bool valid = false;
+        std::uint16_t vector = 0;
+        std::uint16_t pc = 0;
+        std::uint16_t trap = 0xFFFF;
+        std::uint16_t fp = 0;
+        std::uint16_t sp = 0;
+        std::uint16_t r0 = 0;
+        std::uint16_t r1 = 0;
+        std::uint16_t r2 = 0;
+        std::uint16_t r3 = 0;
+        std::vector<FaultFrame> frames;
+        // Empty when the chain ended at a zero saved frame; otherwise the frame
+        // pointer that could not be followed, already formatted for the report.
+        std::string unwind_stop;
+        std::vector<FaultCandidate> candidates;
+        std::string text;
+    };
+    FaultReport fault;
 };
 
 VmResult run_vm(const std::string& program_path, const VmOptions& options);

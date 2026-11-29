@@ -85,6 +85,18 @@ public:
     const std::string& halt_reason() const noexcept { return halt_reason_; }
     std::uint64_t cycles() const noexcept { return cycles_; }
 
+    // The unhandled fault that stopped the machine. `pc` is the instruction that
+    // raised it, `vector` the hardware vector, and `trap` the TRAP #n number when
+    // the cause was a zero-entry software trap (0xFFFF otherwise). A handled
+    // exception does not populate it: the record describes a stop, not every trap.
+    struct Fault {
+        bool valid = false;
+        std::uint16_t vector = 0;
+        std::uint16_t pc = 0;
+        std::uint16_t trap = 0xFFFF;
+    };
+    const Fault& fault() const noexcept { return fault_; }
+
     void set_syscall_handler(
         std::function<void(std::uint8_t, std::uint16_t, MemoryBus&)> handler) {
         syscall_handler_ = std::move(handler);
@@ -113,6 +125,7 @@ private:
     std::uint16_t sr_ = 0;
     bool halted_ = false;
     std::string halt_reason_;
+    Fault fault_;
     std::uint64_t cycles_ = 0;
     std::function<void(std::uint8_t, std::uint16_t, MemoryBus&)> syscall_handler_;
     std::function<std::optional<std::uint16_t>()> interrupt_ack_;

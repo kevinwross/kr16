@@ -27,6 +27,17 @@ std::string write_raw(const std::string& source) {
     return path.string();
 }
 
+// A `krc --dump-symbols`-shaped listing for the fault report.
+std::string write_symbols(const std::string& text) {
+    static int counter = 0;
+    const auto path = std::filesystem::current_path() /
+                      ("kr16_vm_test_" + std::to_string(counter++) + ".sym");
+    std::ofstream output(path);
+    output << text;
+    output.close();
+    return path.string();
+}
+
 }  // namespace
 
 TEST_CASE("VM runs a raw program and returns HLT value") {
@@ -93,4 +104,87 @@ TEST_CASE("VM enforces max cycles") {
     CHECK(result.timed_out);
     CHECK(result.exit_code == 124);
     CHECK(result.cycles >= 10);
+}
+
+TEST_CASE("VM reports a framed fault with labels") {
+    const auto path = write_raw(
+        ".text\n"
+        ".global _start\n"
+        "_start:\n"
+        "  CALL f\n"
+        "  MOV R0, #0\n"
+        "  HLT\n"
+        "f:\n"
+        "  PUSH R4\n"
+        "  MOV R4, SP\n"
+        "  MOV R0, #1\n"
+        "  MOV R1, #0\n"
+        "  DIV R0, R1\n"
+        "  MOV SP, R4\n"
+        "  POP R4\n"
+        "  RET\n");
+    const auto symbols = write_symbols(
+        "function _start 0x0100-0x0108 frame=4 type=i32\n"
+        "function f 0x0108-0x0118 frame=2 type=i32\n");
+    kr16::VmOptions options;
+    options.raw = true;
+    options.base = 0x0100;
+    options.symbols_path = symbols;
+    const auto result = kr16::run_vm(path, options);
+    std::filesystem::remove(path);
+    std::filesystem::remove(symbols);
+    INFO(result.fault.text);
+    REQUIRE(result.ok);
+    CHECK(result.exit_code == 1);
+    CHECK(result.error == "unhandled exception 2");
+    REQUIRE(result.fault.valid);
+    CHECK(result.fault.vector == 2);
+    CHECK(result.fault.pc == 0x0110);
+    CHECK(result.fault.trap == 0xFFFF);
+    CHECK(result.fault.r0 == 1);
+    CHECK(result.fault.r1 == 0);
+    REQUIRE(result.fault.frames.size() == 2);
+    CHECK(result.fault.frames[0].pc == 0x0110);
+    CHECK(result.fault.frames[0].label == "f+0x0008");
+    CHECK(result.fault.frames[1].pc == 0x0104);
+    CHECK(result.fault.frames[1].label == "_start+0x0004");
+    CHECK(result.fault.text.find("trap 2 (divide by zero) at 0x0110  f+0x0008") !=
+          std::string::npos);
+    CHECK(result.fault.text.find("#1 0x0104  _start+0x0004") != std::string::npos);
+}
+
+TEST_CASE("VM scans the stack when the faulting function has no frame") {
+    const auto path = write_raw(
+        ".text\n"
+        ".global _start\n"
+        "_start:\n"
+        "  CALL g\n"
+        "  MOV R0, #0\n"
+        "  HLT\n"
+        "g:\n"
+        "  MOV R0, #1\n"
+        "  MOV R1, #0\n"
+        "  DIV R0, R1\n"
+        "  RET\n");
+    const auto symbols = write_symbols(
+        "function _start 0x0100-0x0108 frame=4 type=i32\n"
+        "function g 0x0108-0x0112 frame=0 type=i32\n");
+    kr16::VmOptions options;
+    options.raw = true;
+    options.base = 0x0100;
+    options.symbols_path = symbols;
+    const auto result = kr16::run_vm(path, options);
+    std::filesystem::remove(path);
+    std::filesystem::remove(symbols);
+    INFO(result.fault.text);
+    REQUIRE(result.ok);
+    REQUIRE(result.fault.valid);
+    CHECK(result.fault.pc == 0x010C);
+    CHECK(result.fault.fp == 0);
+    REQUIRE(result.fault.frames.size() == 1);
+    REQUIRE_FALSE(result.fault.candidates.empty());
+    CHECK(result.fault.candidates.front().address == 0x0104);
+    CHECK(result.fault.candidates.front().label == "_start+0x0004");
+    CHECK(result.fault.text.find("scan from sp=0x") != std::string::npos);
+    CHECK(result.fault.text.find("(candidate)") != std::string::npos);
 }

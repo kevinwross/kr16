@@ -124,6 +124,52 @@ add_test(NAME kr16.vm.max_steps_zero
 set_tests_properties(kr16.vm.max_steps_zero PROPERTIES LABELS "integration"
   DEPENDS kr16.as.vm)
 
+# The fault report: vector and instruction, the FP chain, and the stack scan.
+# KR16 has no faulting address or access width, so the header names the PC.
+add_test(NAME kr16.as.trap_div0
+  COMMAND kr16 as "${CMAKE_CURRENT_SOURCE_DIR}/integration/trap_div0.s"
+    -o "${CMAKE_CURRENT_BINARY_DIR}/trap_div0.bin" --raw --base 0x100
+)
+set_tests_properties(kr16.as.trap_div0 PROPERTIES LABELS "integration")
+
+add_test(NAME kr16.vm.trap_report
+  COMMAND kr16 vm "${CMAKE_CURRENT_BINARY_DIR}/trap_div0.bin"
+    --raw --base 0x100 --symbols "${CMAKE_CURRENT_SOURCE_DIR}/integration/trap_div0.sym"
+)
+set_tests_properties(kr16.vm.trap_report PROPERTIES LABELS "integration"
+  DEPENDS kr16.as.trap_div0
+  PASS_REGULAR_EXPRESSION "trap 2 \\(divide by zero\\) at 0x0110  f\\+0x0008")
+
+add_test(NAME kr16.vm.trap_label
+  COMMAND kr16 vm "${CMAKE_CURRENT_BINARY_DIR}/trap_div0.bin"
+    --raw --base 0x100 --symbols "${CMAKE_CURRENT_SOURCE_DIR}/integration/trap_div0.sym"
+)
+set_tests_properties(kr16.vm.trap_label PROPERTIES LABELS "integration"
+  DEPENDS kr16.as.trap_div0
+  PASS_REGULAR_EXPRESSION "#1 0x0104  _start\\+0x0004")
+
+add_test(NAME kr16.vm.trap_nosymbols
+  COMMAND kr16 vm "${CMAKE_CURRENT_BINARY_DIR}/trap_div0.bin" --raw --base 0x100
+)
+set_tests_properties(kr16.vm.trap_nosymbols PROPERTIES LABELS "integration"
+  DEPENDS kr16.as.trap_div0
+  PASS_REGULAR_EXPRESSION "trap 2 \\(divide by zero\\) at 0x0110")
+
+add_test(NAME kr16.as.trap_frameless
+  COMMAND kr16 as "${CMAKE_CURRENT_SOURCE_DIR}/integration/trap_frameless.s"
+    -o "${CMAKE_CURRENT_BINARY_DIR}/trap_frameless.bin" --raw --base 0x100
+)
+set_tests_properties(kr16.as.trap_frameless PROPERTIES LABELS "integration")
+
+add_test(NAME kr16.vm.trap_frameless
+  COMMAND kr16 vm "${CMAKE_CURRENT_BINARY_DIR}/trap_frameless.bin"
+    --raw --base 0x100
+    --symbols "${CMAKE_CURRENT_SOURCE_DIR}/integration/trap_frameless.sym"
+)
+set_tests_properties(kr16.vm.trap_frameless PROPERTIES LABELS "integration"
+  DEPENDS kr16.as.trap_frameless
+  PASS_REGULAR_EXPRESSION "scan from sp=0x[0-9A-F]+")
+
 add_test(NAME kr16.size.object
   COMMAND kr16 size "${CMAKE_CURRENT_BINARY_DIR}/asm_min.o"
 )

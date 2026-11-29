@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -48,12 +49,210 @@ std::uint16_t symbol_value(const Container& container, const std::string& name,
     return fallback;
 }
 
+// A function range from a `krc --dump-symbols` listing:
+//   function main 0x0100-0x0118 frame=8 type=i32
+// The name is whatever sits between "function " and the range.
+struct FunctionSymbol {
+    std::string name;
+    std::uint16_t start = 0;
+    std::uint16_t end = 0;
+};
+
+std::vector<FunctionSymbol> load_symbols(const std::string& path) {
+    std::vector<FunctionSymbol> symbols;
+    if (path.empty()) {
+        return symbols;
+    }
+    const auto bytes = read_file(path);
+    const std::string text(bytes.begin(), bytes.end());
+    std::size_t at = 0;
+    while (at < text.size()) {
+        const std::size_t line_end = text.find('\n', at);
+        const std::string line =
+            text.substr(at, line_end == std::string::npos ? std::string::npos
+                                                          : line_end - at);
+        at = line_end == std::string::npos ? text.size() : line_end + 1;
+        if (line.rfind("function ", 0) != 0) {
+            continue;
+        }
+        const std::size_t range = line.rfind(" 0x");
+        if (range == std::string::npos) {
+            continue;
+        }
+        const char* numbers = line.c_str() + range + 1;
+        char* parsed = nullptr;
+        const unsigned long start = std::strtoul(numbers, &parsed, 0);
+        if (parsed == numbers || *parsed != '-') {
+            continue;
+        }
+        const char* end_text = parsed + 1;
+        const unsigned long end = std::strtoul(end_text, &parsed, 0);
+        if (parsed == end_text) {
+            continue;
+        }
+        symbols.push_back({line.substr(9, range - 9),
+                           static_cast<std::uint16_t>(start),
+                           static_cast<std::uint16_t>(end)});
+    }
+    std::sort(symbols.begin(), symbols.end(),
+              [](const FunctionSymbol& left, const FunctionSymbol& right) {
+                  return left.start < right.start;
+              });
+    return symbols;
+}
+
+std::string hex16(std::uint16_t value) {
+    char text[8] = {};
+    std::snprintf(text, sizeof text, "0x%04X", static_cast<unsigned>(value));
+    return text;
+}
+
+std::string label_for(const std::vector<FunctionSymbol>& symbols, std::uint16_t address) {
+    const FunctionSymbol* found = nullptr;
+    for (const auto& symbol : symbols) {
+        if (symbol.start > address) {
+            break;
+        }
+        found = &symbol;
+    }
+    if (found == nullptr || address >= found->end) {
+        return {};
+    }
+    if (address == found->start) {
+        return found->name;
+    }
+    char offset[24] = {};
+    std::snprintf(offset, sizeof offset, "+0x%04X",
+                  static_cast<unsigned>(address - found->start));
+    return found->name + offset;
+}
+
+const char* vector_name(std::uint16_t vector) {
+    switch (vector) {
+        case 0: return "illegal instruction";
+        case 1: return "breakpoint";
+        case 2: return "divide by zero";
+        case 3: return "timer 0";
+        case 4: return "keyboard";
+        case 5: return "bus fault";
+        default: return "reserved";
+    }
+}
+
+// The report for a stop caused by an unhandled fault. KR16 has no faulting
+// address or access width — every address is valid — so the header names the
+// vector and the instruction, and the frames come from the FP chain (R4).
+void fill_fault_report(VmResult& result, const Cpu& cpu, MemoryBus& memory,
+                       const std::vector<FunctionSymbol>& symbols,
+                       std::uint16_t pre_step_sp) {
+    const auto& fault = cpu.fault();
+    if (!fault.valid) {
+        return;
+    }
+    auto& report = result.fault;
+    report.valid = true;
+    report.vector = fault.vector;
+    report.pc = fault.pc;
+    report.trap = fault.trap;
+    report.fp = cpu.reg(4);
+    report.sp = pre_step_sp;
+    report.r0 = cpu.reg(0);
+    report.r1 = cpu.reg(1);
+    report.r2 = cpu.reg(2);
+    report.r3 = cpu.reg(3);
+
+    std::ostringstream out;
+    const std::string start_label = label_for(symbols, fault.pc);
+    if (fault.trap != 0xFFFF) {
+        out << "unhandled trap #" << static_cast<unsigned>(fault.trap) << " at "
+            << hex16(fault.pc) << "  " << start_label << "\n";
+    } else {
+        out << "trap " << static_cast<unsigned>(fault.vector) << " ("
+            << vector_name(fault.vector) << ") at " << hex16(fault.pc) << "  "
+            << start_label << "\n";
+    }
+    out << "  fp=" << hex16(report.fp) << " sp=" << hex16(report.sp)
+        << " r0=" << hex16(report.r0) << " r1=" << hex16(report.r1)
+        << " r2=" << hex16(report.r2) << " r3=" << hex16(report.r3) << "\n";
+    out << "  stack:\n";
+    const auto add_frame = [&](std::uint16_t pc) {
+        report.frames.push_back({pc, label_for(symbols, pc)});
+        out << "    #" << (report.frames.size() - 1) << " " << hex16(pc) << "  "
+            << report.frames.back().label << "\n";
+    };
+    add_frame(fault.pc);
+
+    std::uint16_t frame = report.fp;
+    unsigned depth = 1;
+    while (frame != 0 && depth <= 16) {
+        if ((frame & 1u) != 0u || frame < 0x0100 || frame > 0xEFFE) {
+            report.unwind_stop = hex16(frame);
+            out << "    (unwindable at " << hex16(frame) << ")\n";
+            break;
+        }
+        const std::uint16_t saved = memory.read16(frame);
+        const std::uint16_t return_pc =
+            memory.read16(static_cast<std::uint16_t>(frame + 2));
+        if (return_pc == 0) {
+            out << "    (frame " << hex16(frame) << ": [fp]=" << hex16(saved)
+                << " [fp+2]=" << hex16(return_pc) << ")\n";
+            break;
+        }
+        add_frame(return_pc);
+        ++depth;
+        if (saved <= frame) {
+            break;
+        }
+        frame = saved;
+    }
+
+    // A frame-less function (hand-written assembly, or builtin -O1 code that only
+    // pushes R4) leaves no chain. The return address is still in the words above
+    // the interrupted SP, so scan them and label what lands in a function.
+    if (report.frames.size() < 2) {
+        const std::uint32_t start = report.sp;
+        const std::uint32_t limit = std::min<std::uint32_t>(0xFFFEu, start + 256u);
+        out << "    scan from sp=" << hex16(report.sp) << ":\n";
+        bool found = false;
+        for (std::uint32_t at = start & ~1u; at + 2u <= limit; at += 2u) {
+            const std::uint16_t word = memory.read16(static_cast<std::uint16_t>(at));
+            if (word == 0) {
+                continue;
+            }
+            const std::string label = label_for(symbols, word);
+            if (label.empty()) {
+                continue;
+            }
+            bool duplicate = false;
+            for (const auto& entry : report.frames) {
+                duplicate = duplicate || entry.pc == word;
+            }
+            if (duplicate) {
+                continue;
+            }
+            report.candidates.push_back(
+                {static_cast<std::uint16_t>(at - start), word, label});
+            char offset[8] = {};
+            std::snprintf(offset, sizeof offset, "0x%02X",
+                          static_cast<unsigned>(at - start));
+            out << "      sp+" << offset << " " << hex16(word) << "  " << label
+                << "  (candidate)\n";
+            found = true;
+        }
+        if (!found) {
+            out << "      (no candidate return addresses)\n";
+        }
+    }
+    report.text = out.str();
+}
+
 }  // namespace
 
 VmResult run_vm(const std::string& program_path, const VmOptions& options) {
     VmResult result;
     try {
         const auto program = read_file(program_path);
+        const auto symbols = load_symbols(options.symbols_path);
         Machine machine;
         machine.zero_ram();
         Cpu cpu;
@@ -148,6 +347,10 @@ VmResult run_vm(const std::string& program_path, const VmOptions& options) {
         std::uint64_t cycles = 0;
         std::uint64_t instructions = 0;
         std::ostringstream trace;
+        // The state the faulting instruction saw. The trap entry has pushed its
+        // frame by the time the loop ends, so the pre-step SP is the stack the
+        // fault used — the scan starts there.
+        std::uint16_t pre_step_sp = cpu.sp();
 
         if (options.console) {
             // The keyboard asks for a line when the guest reads it empty, so a
@@ -174,6 +377,7 @@ VmResult run_vm(const std::string& program_path, const VmOptions& options) {
             }
 
             const auto pc = cpu.pc();
+            pre_step_sp = cpu.sp();
             if (g_debug.breakpoint && pc == g_debug.break_address) {
                 std::printf("break at 0x%04X: ", static_cast<unsigned>(pc));
                 for (std::uint8_t reg = 0; reg < 5; ++reg) {
@@ -272,6 +476,7 @@ VmResult run_vm(const std::string& program_path, const VmOptions& options) {
             } else if (cpu.halt_reason().rfind("unhandled", 0) == 0) {
                 result.exit_code = 1;
                 result.error = cpu.halt_reason();
+                fill_fault_report(result, cpu, machine, symbols, pre_step_sp);
             } else {
                 result.exit_code = 0;
             }

@@ -32,6 +32,7 @@ void Cpu::reset() {
     sr_ = 0;
     halted_ = false;
     halt_reason_.clear();
+    fault_ = Fault{};
     cycles_ = 0;
 }
 
@@ -105,6 +106,10 @@ void Cpu::raise_exception(std::uint16_t vector, std::uint16_t saved_pc,
     const std::uint16_t handler = bus.read16(static_cast<std::uint16_t>(vector * 2));
     if (handler == 0) {
         halted_ = true;
+        fault_.valid = true;
+        fault_.vector = vector;
+        fault_.pc = saved_pc;
+        fault_.trap = 0xFFFF;
         halt_reason_ = "unhandled exception " + std::to_string(vector);
         return;
     }
@@ -565,6 +570,10 @@ void Cpu::execute(const Instruction& instruction, MemoryBus& bus,
                 static_cast<std::uint16_t>(0x0010 + 2 * instruction.n));
             if (handler == 0) {
                 halted_ = true;
+                fault_.valid = true;
+                fault_.vector = 0;
+                fault_.pc = fault_pc;
+                fault_.trap = static_cast<std::uint16_t>(instruction.n);
                 halt_reason_ = "unhandled trap";
                 cycles = 4;
                 return;
