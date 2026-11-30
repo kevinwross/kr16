@@ -1,8 +1,10 @@
 # KR16 Windowed UI Integration Plan
 
-Status: accepted design. Phase 0, the Win32 product window, the SDL3 Linux
-backend (x64 and ARM64), embedded fonts/resources, and both AppImages are
-implemented and verified locally; only the GitHub tag publish remains.
+Status: implemented. Phase 0, the Win32 product window, the SDL3 Linux backend
+(x64 and ARM64), embedded fonts/resources, and both AppImages are implemented
+and verified locally; 1.0.0 is published. This tree carries no hosted CI
+workflow, so the workflow entries in §16 are historical. The image extension is
+`.kr16`; `.kex` appears only in dated log entries from before the rename.
 
 The windowed debugger in `tools/mockup/` is approved as the KR16 UI. This plan
 turns it into the product's no-argument window, keeps every existing CLI
@@ -20,9 +22,9 @@ command and the DAP server, and adds a Linux x64/ARM64 backend.
 | Linux release | AppImage per architecture with static SDL3 and embedded fonts. Plain dynamically linked ELF remains the development build. |
 | Renderers | Win32 GDI on Windows, SDL3 on Linux. Same layout, colours, sizes and bundled fonts; minor text-rasterisation differences are accepted. |
 | Fonts | JetBrains Mono + Inter, both OFL, subset and embedded. |
-| File picker | SDL3 native dialog, with a small built-in fallback on Linux. |
-| Startup | Empty UI. Drag/drop a `.kex`, `.c`, `.s`, `.asm` or `.o`; an existing file path as `argv[1]` opens it in the UI. `--ui` remains the internal child switch. |
-| Build outputs | Keep CLI behaviour: generated `.s`, `.o` and `.kex` land next to the input file. |
+| File picker | SDL3 native dialog; cancel or dialog failure returns no file. |
+| Startup | Empty UI. Drag/drop a `.kr16`, `.c`, `.s`, `.asm` or `.o`; an existing file path as `argv[1]` opens it in the UI. `--ui` remains the internal child switch. |
+| Build outputs | Keep CLI behaviour: generated `.s`, `.o` and `.kr16` land next to the input file. |
 | Headless | `kr16 shell` stays as an explicit fallback. No display plus no arguments prints help/error instead of starting a shell. |
 | Counters | 64-bit instruction count and run-time-only timer. Load and Restart reset them; `Reset stats` zeroes them without changing program state. IPS = instructions / run seconds. |
 | DAP | Keep the `dap` command and VS Code path. The UI uses the in-process session. |
@@ -46,7 +48,7 @@ Non-goals for this effort:
 
 ## 3. Current state
 
-The engine and CLI already build on Linux: the CMake presets and CI cover GCC
+The engine and CLI already build on Linux: the CMake presets cover GCC
 and Clang, and `CheckPlatformBoundary.cmake` keeps OS headers under
 `src/platform/`.
 
@@ -244,7 +246,7 @@ public:
 
 Implementation rules:
 
-- Load `.kex` with `Container::read`; validate sections and entry.
+- Load `.kr16` with `Container::read`; validate sections and entry.
 - Own `Machine`, `Cpu`, `Container`, symbols, lines, functions, variables and
   console. The UI receives values, never references to CPU internals.
 - Build-on-load calls `build_program` with `link_libc = true` for `.c`, and
@@ -302,8 +304,7 @@ commands, so the binaries need no resource files at runtime.
 - SDL3 video and events; software surface or software renderer; no OpenGL.
 - One software canvas backed by an RGBA surface; text is rasterised from
   embedded TTFs with stb_truetype into an atlas.
-- Native `SDL_ShowOpenFileDialog`; if the portal is unavailable, fall back to
-  a small built-in directory browser.
+- Native `SDL_ShowOpenFileDialog`; cancel or dialog failure returns no file.
 - High-DPI: SDL logical coordinates; the backend scales the canvas.
 - Keyboard: SDL keycodes plus `SDL_EVENT_TEXT_INPUT`; no Win32 virtual keys in
   the UI.
@@ -331,8 +332,8 @@ Linux:
 
 - development: one dynamically linked ELF with static SDL3;
 - release: AppImage per architecture, built on Ubuntu 22.04;
-- x86-64 and ARM64; ARM64 CI is native if available, otherwise
-  `aarch64-linux-gnu` cross-build plus QEMU smoke tests;
+- x86-64 and ARM64; the ARM64 build is native on the tester, with no
+  cross-build;
 - AppImage includes desktop file, icon and font licences.
 
 ## 12. Testing
@@ -385,7 +386,7 @@ Linux:
 
 - Static SDL3 release builds; Windows single-exe dependency check.
 - AppImage x64/ARM64; desktop integration; licences.
-- ARM64 CI and smoke tests.
+- ARM64 build and smoke tests.
 - Remove the shell from the default path (keep `kr16 shell`).
 - Acceptance: release artifacts run on clean VMs; no installer.
 
@@ -419,7 +420,7 @@ Linux:
 - Added `include/kr16/ui/geometry.hpp`, `canvas.hpp`, `input.hpp` and
   `window.hpp`; `src/ui` and `src/platform/ui` now document the boundary.
 - Added the first `DebugSession` slice in core:
-  - `.kex` load and section mapping;
+  - `.kr16` load and section mapping;
   - instruction decoding with raw bytes and disassembly text;
   - register get/set, byte/word memory access;
   - single instruction stepping, instruction over/out, source-line stepping;

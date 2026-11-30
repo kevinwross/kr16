@@ -14,6 +14,33 @@ tracks, and the clean-build procedure. Read it before configuring a build or
 running the family gate; it is the entry point for a session that starts one, and
 this file carries only what is specific to this repository.
 
+## Build (Windows)
+
+**Developer PowerShell for VS 18** is the preferred shell. It puts all of the
+MSVC tools on `PATH` and sets `INCLUDE`, `LIB`, and the Windows SDK. Start it
+from the Start menu, or initialize any PowerShell with
+
+    & "$env:ProgramFiles\Microsoft Visual Studio\18\Community\Common7\Tools\Launch-VsDevShell.ps1" -VsInstallationPath "$env:ProgramFiles\Microsoft Visual Studio\18\Community" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+
+A plain PowerShell starts `cl.exe` but fails with
+`fatal error C1083: Cannot open include file: 'filesystem'`.
+
+From the repository root, in that shell:
+
+    cmake --preset windows-ninja-debug -DKR16_KRC_PREFIX=..\build\family-prefix
+    cmake --build --preset windows-ninja-debug
+    ctest --preset windows-ninja-debug -j ([Environment]::ProcessorCount) --output-on-failure
+
+`KR16_KRC_PREFIX` must name the installed `krc-toolchain` package; the family
+checkout keeps it at `../build/family-prefix`. CMake and Ninja are installed
+with Visual Studio; if either does not resolve, its directory is under
+`Common7\IDE\CommonExtensions\Microsoft\CMake\`.
+
+The debug suite registers 68 rows; `kr16.cforu.over-budget` skips under
+`builtin` by design. `scripts/gate-windows.ps1` runs the same three steps for
+the family gate, asserts the 62 rows, and resolves MSVC through `vcvarsall`
+itself, so it does not need an initialized shell.
+
 ## Branches
 
 - `main` is the integration branch. `adopt-krc` was merged into `main` at merge commit
@@ -65,3 +92,23 @@ A gate that supports it does this itself when it is started from a `/mnt/c` path
 prints the mirror it used and re-executes there, and `--in-place` opts out for the
 rare case where a mount build is intended. Editing happens on Windows; the mirror is
 disposable and is never committed.
+
+## Environment
+
+Recorded 2026-11-27 on the development machine:
+
+- Visual Studio 2026 (18.0) Community, MSVC 14.52.37025, Windows x64.
+- CMake 3.25 or newer and Ninja, installed with Visual Studio.
+- `kr16 version` prints
+  `kr16 1.0.0 (ISA 1, container 1, host ABI 1, debug 1)`.
+- `windows-ninja-debug` registers 62 tests and runs in about 50 s; one row
+  (`kr16.cforu.over-budget`) skips under `builtin` by design.
+
+## Definition of done
+
+A change is done when `ctest --preset windows-ninja-debug` passes its 62 rows
+with `kr16.cforu.over-budget` skipped under `builtin`, and the same suite passes
+on the WSL mirror under `linux-gcc-debug`. A change that touches the toolchain or
+packaging also runs the `krc` mode and the release preset. No new warning, no
+skipped test without an owner and a reason, and every document that states the
+changed behavior is updated in the same change.

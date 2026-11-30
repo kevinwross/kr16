@@ -29,8 +29,8 @@ The adapter answers `initialize`, `launch`, `attach`, `setBreakpoints`,
 `setFunctionBreakpoints`, `configurationDone`, `threads`, `stackTrace`,
 `scopes`, `variables`, `readMemory`, `disassemble`, `evaluate`, `continue`,
 `pause`, `next`, `stepIn`, `stepOut`, `terminate`, and `disconnect`.
-Conditional breakpoints, hit counts, step back, restart, and `setVariable` are
-not implemented.
+Conditional breakpoints (simple register/PC comparisons), hit counts, step back,
+restart, and `setVariable` are implemented.
 
 ## Prerequisites
 
@@ -221,8 +221,8 @@ it before connecting. So:
 - **Functions**: in the Breakpoints panel choose **Add Function Breakpoint** and
   type a symbol name, for example `main` or `printf`. Names resolve through the
   image symbol table.
-- **Conditions and hit counts** are not supported. VS Code may let you type them
-  but the adapter reports the capability as false, so leave them empty.
+- **Conditions and hit counts** are supported for simple register/PC
+  comparisons; the adapter reports both capabilities as true.
 
 ## Inspect state
 

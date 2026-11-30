@@ -303,7 +303,9 @@ may intercept it before delivery.
 
 `WAIT` suspends instruction execution until an interrupt source is pending.
 If I=1, the interrupt is taken; if I=0, execution resumes at the next
-instruction. The VM continues to advance the timer while waiting.
+instruction. The VM continues to advance the timer while waiting. The v1 VM
+does not suspend on `WAIT`: it charges one cycle and continues to the next
+instruction (`src/cpu/cpu.cpp`).
 
 `SYS #n` is a VM host call, not a guest exception and not a BIOS `TRAP`.
 R0 points to a 16-byte, 2-byte-aligned block:
@@ -322,8 +324,10 @@ R0 points to a 16-byte, 2-byte-aligned block:
 The VM validates the block and guest pointers, performs the service, writes
 status/results, leaves R0 unchanged, and advances PC. Flags are unchanged; the
 instruction costs 10 simulated cycles. An invalid block returns `EFAULT`; an
-unimplemented service returns `ENOSYS`. v1 implements `SYS_VERSION`; other
-services are reserved.
+unknown service returns `ENOSYS`. v1 implements `SYS_VERSION`, `SYS_OPEN`,
+`SYS_CLOSE`, `SYS_READ`, `SYS_WRITE`, `SYS_SEEK`, `SYS_STAT`, `SYS_UNLINK`,
+`SYS_RENAME`, `SYS_MKDIR`, `SYS_READDIR`, `SYS_TIME`, `SYS_RANDOM`, and
+`SYS_FSINFO`; numbers 14 and above are reserved.
 
 ## 9. Branch Conditions
 
@@ -424,13 +428,13 @@ raises vector 2 before writing the destination.
 | 16-bit `RETI` | 5 |
 | 16-bit `PUSH`/`POP` | 2 |
 | 16-bit `TRAP` | 4 |
-| 16-bit `BRK` | 4 |
+| 16-bit `BRK` | 4 architectural; 7 in the v1 VM (shared exception entry) |
 | 16-bit `SYS` | 10 |
 | `HLT`, `NOP`, `EI`, `DI` | 1 |
 | 32-bit instruction | +1 over equivalent 16-bit form |
 | Hardware interrupt entry | 7 |
 | Unaligned RAM word access | +1 |
-| `WAIT` | 1 to enter; cycles advance while waiting |
+| `WAIT` | 1; the v1 VM continues to the next instruction |
 
 Host wall time inside `SYS` does not advance the simulated timer.
 
@@ -488,7 +492,8 @@ The following are illegal and raise vector 0 unless stated otherwise:
 - A `SYS` with no valid 16-byte block is an `EFAULT` result, not an illegal
   instruction.
 
-`ROL`/`ROR` are not part of v1. `WAIT` is implemented in v1.
+`ROL`/`ROR` are not part of v1. `WAIT` assembles and decodes; the v1 VM treats
+it as a one-cycle no-op.
 
 ## 17. Encoding Examples
 

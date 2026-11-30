@@ -3,7 +3,7 @@
 **A 16-bit teaching computer: ISA, toolchain, runtime, virtual machine, and windowed debugger.**
 
 - Status: **1.0.0 released**, with post-1.0 development on top
-- Verified against: source at commit `a6384b4` (2026-10-29)
+- Verified against: source at commit `24e158a` (2026-11-27)
 - Supersedes: [`kr16-plan.md`](kr16-plan.md) as the description of *what exists*.
   That file remains the design history and the source of the original intent.
 - Companion documents: [`KR16-Assembly-Language.md`](KR16-Assembly-Language.md)
@@ -30,7 +30,7 @@
 | the GUI debugger | §10 |
 | the DAP/VS Code integration | §11 |
 | the interactive shell | §12 |
-| tests, CI, packaging | §13 |
+| tests, gates, packaging | §13 |
 | what is still missing | §14 |
 | where the project goes next | §15 |
 
@@ -183,9 +183,10 @@ Roughly 24,000 lines of engine and UI code, plus ~16,000 lines of tests.
 
 ```text
 CMakeLists.txt            one binary: kr16 (core + ui + cli)
-CMakePresets.json         windows-vs2026, windows-ninja(-release),
-                          linux-gcc(-release,-sanitize), linux-clang(-release),
-                          linux-arm64-cross
+CMakePresets.json         windows-ninja(-debug,-release),
+                          windows-msvc(-debug,-release),
+                          linux-gcc(-debug,-release,-sanitize),
+                          linux-clang-debug, linux-arm64-release
 cmake/                    platform-boundary check and helpers
 include/kr16/             public engine headers + systemservices.h
 src/
@@ -205,7 +206,7 @@ resources/
   bios.s                  reference BIOS: JMP 0x0100 at 0xF100
   manifest.json           resource names and hashes
   fonts/                  embedded font subsets
-  embed_libc.py           regenerates the embedded copy
+  embed_libc.cmake        regenerates the embedded copy at build time
 tests/
   unit/                   22 doctest files (engine, CLI, UI, DAP)
   integration/            hello.c, heap.c, printf_hex.c, assembly fixtures
@@ -217,7 +218,9 @@ docs/
   curriculum.md           teaching path and exercises
   compiler-opt.md         optimization milestones and results
   deferred.md             what is deliberately out of scope
-  decisions/              ADR 0001 (16-bit long), 0002 (heap), 0003 (relaxation)
+  decisions/              ADR 0001 (16-bit long, superseded), 0002 (heap),
+                          0003 (relaxation), 0004 (no floating point),
+                          0005 (32-bit long)
   research/               UI integration plan and screenshots
 examples/                 hello.c, sum.c
 packaging/linux/          AppImage recipe (AppRun, .desktop, icon)
@@ -278,8 +281,8 @@ leaves `[__stack_limit, 0xF000]`.
 ### 5.3 Data model
 
 - 16-bit words, **byte-addressed**; 65,536 bytes of address space.
-- `int`, `size_t`, `enum`, and pointers are 2 bytes; `long` is a documented
-  **16-bit alias** (ADR 0001); `char` is unsigned.
+- `int`, `size_t`, `enum`, and pointers are 2 bytes; `long` and `long long` are
+  **32-bit** with 4-byte storage (ADR 0005); `char` is unsigned.
 - Little-endian; 2-byte alignment for words, unaligned access is allowed but
   costs a cycle.
 - Values are two's complement; shifts by immediate or register (`& 15`).
@@ -434,6 +437,8 @@ from C.
 | `--map path` | section and symbol map |
 | `--strip-debug` | drop debug sections |
 | `--strip` | drop debug sections and all but required symbols |
+| `-r` | produce a relocatable object |
+| `--gc-all` | drop whole input objects unreachable from the entry symbol |
 
 ### 6.4 `kr16 dis`
 
@@ -504,7 +509,8 @@ compound assignment, prefix/postfix `++`/`--`, `if`/`else`, `while`,
 `do`/`while`, `for`, `switch`, `goto` and labels, string and character
 literals, and `stdarg.h` variadics.
 
-Data model: 16-bit `int`/`long`/pointers, unsigned `char`, 2-byte alignment.
+Data model: 16-bit `int` and pointers, 32-bit `long` (ADR 0005), unsigned
+`char`, 2-byte alignment.
 
 ### 7.2 Preprocessor
 
@@ -547,10 +553,10 @@ order.
 
 ### 7.6 What C cannot do
 
-No function pointers, no floating point, no 32-bit `long`, no variadic macro
-definitions, no `#error`/`#line`/pragmas, and an unresolvable `#include` is
-dropped silently (turning unknown names into 0). `-D`/`-U` are accepted but not
-applied. See §14.
+No floating point and no variadic macro definitions. Pragma directives are
+accepted and ignored; `#error` and `#line` are implemented. An unresolvable
+`#include` is dropped silently (turning unknown names into 0). `-D`/`-U` are
+accepted but not applied. See §14.
 
 ---
 
@@ -574,10 +580,11 @@ Assembly runtime. The linker places `.crt0` (emitted by the C compiler) at
 
 A C file compiled by `kr16 cc` and linked after `libc.s`. It implements the
 `SYS` wrappers (`sys_open`, `sys_read`, …), a 16-byte host-call block, an
-8-entry `FILE` table, and an unbuffered `fopen`/`fclose`/`fread`/`fwrite`/
-`fgetc`/`fputc`/`fgets`/`fputs`/`fseek`/`ftell`/`rewind`/`fflush`/`feof`/
-`ferror`/`clearerr`/`remove`/`rename` layer. It includes
-`<kr16/systemservices.h>` from `include/`.
+8-entry `FILE` table with a 64-byte buffer and the three standard streams, and a
+buffered `fopen`/`fclose`/`fread`/`fwrite`/`fgetc`/`fputc`/`fgets`/`fputs`/
+`fseek`/`ftell`/`rewind`/`fflush`/`feof`/`ferror`/`clearerr`/`remove`/`rename`
+layer, plus `printf`/`fprintf`/`fscanf`/`freopen`/`tmpfile`/`setvbuf`/`ungetc`.
+It includes `<kr16/systemservices.h>` from `include/`.
 
 This is a useful milestone in its own right: part of the runtime is C, built by
 the project's own compiler.
@@ -637,6 +644,9 @@ heap reservation, leaving about 33 KB between the image and the stack.
 | `--max-cycles n` | cycle budget |
 | `--realtime`, `--mhz n` | pace execution to a clock rate |
 | `--input path`, `--line-input` | scripted or line-buffered guest input |
+| `--inputfile path` | feed a file, then read stdin when it is exhausted |
+| `--console` | use stdin and stdout as the guest console |
+| `--max-steps n` | alias for `--max-cycles` |
 | `--headless` | no display |
 | `--trace`, `--trace-syscalls` | instruction and service tracing |
 | `--stats` | cycle and instruction totals |
@@ -784,7 +794,7 @@ refuses to block the shell unless given `--force`.
 
 ---
 
-## 13. Tests, CI, and packaging
+## 13. Tests, gates, and packaging
 
 ### 13.1 Suite
 
@@ -792,12 +802,13 @@ refuses to block the shell unless given `--force`.
 |---|---|---|
 | Unit | `tests/unit` (22 files) | assembler, linker, container, CPU, instruction encode/decode, VM, debug info, debug session, DAP, CLI, shell, UI, resources, version |
 | Integration | `tests/integration` | `hello.c`, `heap.c`, `printf_hex.c`, assembly fixtures, link fixtures |
-| Golden | `tests/golden` | checked-in `exec_min.kr16` and `rel_min.o` plus a generator |
+| Golden | `tests/golden` | `generate.cpp` emits `exec_min.kr16` and `rel_min.o` into `<build>/golden` at build time |
 | Support | `tests/support` | heap invariant checker and seeded churn test |
 | Larger programs | `tests/kevin` | `C-for-U.c` (a C compiler written in KR16 C), `fileio.c`, `sysfile.c`, `args.c` |
 
-Current totals: **141 doctest cases / 3,446 assertions**, plus **46 CTest
-tests**. Labels in use: `unit`, `cli`, `smoke`, `integration`.
+The `windows-ninja-debug` suite registers **62 CTest rows**; one
+(`kr16.cforu.over-budget`) skips under `builtin` by design. Labels in use:
+`unit`, `cli`, `smoke`, `integration`, `policy`.
 
 `tests/kevin/C-for-U.c` is the most convincing end-to-end test: a C→KR16
 assembly compiler written in the KR16 C subset, reading its input through the
@@ -811,14 +822,13 @@ ctest --preset linux-gcc-debug
 ctest -L integration
 ```
 
-### 13.3 CI (`.github/workflows/ci.yml`)
+### 13.3 Local gates
 
-| Job | Platform | Configuration |
-|---|---|---|
-| Windows | `windows-2025` | Debug and Release (Ninja + MSVC) |
-| Linux | `ubuntu-22.04` | GCC and Clang, Debug |
-| Linux ARM64 | `ubuntu-24.04-arm` | native build and test |
-| Sanitize | `ubuntu-22.04` | ASan + UBSan (`KR16_SANITIZE`) |
+There is no hosted CI. `.github/workflows` was removed on 2026-11-23 and
+`tests/release_check.cmake` fails `kr16.release.policy` if it returns. The
+gates run on Windows under Developer PowerShell for VS 18, in the WSL ext4
+mirror (`linux-gcc-debug`), and on the ARM64 tester; see
+`docs/arm64-tester.md`.
 
 ### 13.4 Packaging and release
 
@@ -826,15 +836,16 @@ ctest -L integration
   `libc.s`, so it runs without a `resources/` directory.
 - **Linux**: AppImage built by `packaging/linux/package-appimage.sh`, writing
   `dist/KR16-<arch>.AppImage`; contains the GUI, CLI, fonts, and `libc.s`.
-- **Release** (`.github/workflows/release.yml`, on a tag): builds Windows x64,
-  AppImages for Linux x64 and ARM64, and the VS Code VSIX; writes
-  `SHA256SUMS`; then publishes all four assets with `gh release create`.
-- **1.0.0** is published with the Windows zip, VS Code VSIX, and `SHA256SUMS`;
-  the tagged workflow now produces the same asset set.
+- **Release** is assembled locally: `scripts/package.ps1` writes the Windows
+  zip and `SHA256SUMS`, `packaging/linux/package-appimage.sh` writes each
+  AppImage on its own host, and the VSIX is packaged with `vsce` before a
+  hand-written `gh release create`.
+- **1.0.0** is published with the Windows zip, VS Code VSIX, and `SHA256SUMS`.
 
-Build presets: `windows-vs2026`, `windows-ninja`, `windows-ninja-release`,
-`linux-gcc`, `linux-gcc-release`, `linux-gcc-sanitize`, `linux-clang`,
-`linux-clang-release`, `linux-arm64-cross`. CMake options: `KR16_BUILD_TESTS`
+Build presets: `windows-ninja-debug`, `windows-ninja-release`,
+`windows-msvc-debug`, `windows-msvc-release`, `linux-gcc-debug`,
+`linux-gcc-release`, `linux-gcc-sanitize`, `linux-clang-debug`,
+`linux-arm64-release`. CMake options: `KR16_BUILD_TESTS`
 (default ON), `KR16_BUILD_UI` (on where a backend is available),
 `KR16_SANITIZE` (default OFF).
 
@@ -850,29 +861,28 @@ format with symbols and relocations, disassembler, C compiler with casts,
 structs by value, varargs, `-O1`, and debug info, runtime with stdio, strings,
 heap, and file I/O, VM with raw/BIOS/headless/trace/stats and a filesystem
 sandbox, shell, windowed debugger on Windows and Linux, DAP server, VS Code
-extension, AppImage and single-exe packaging, and CI on four platforms.
+extension, AppImage and single-exe packaging, and local gates on Windows, WSL,
+and ARM64.
 
 ### Deliberately deferred
 
-- Remaining stdio work: `fscanf`, `freopen`, `tmpfile`, and interactive stdin
-  buffering. `fprintf`, `setvbuf`, `ungetc`, standard streams, `%p`, `%u`,
+- Remaining stdio work: `freopen` on the standard streams and interactive
+  stdin buffering. `fprintf`, `setvbuf`, `ungetc`, standard streams, `%p`, `%u`,
   `%o`, width and padding, and the buffered `printf`/`fprintf` formats are
   implemented.
 - `errno`, `ctype.h`, `qsort`, `bsearch`, and broad POSIX wrappers.
-- Function pointers, floating point, `setjmp`/`longjmp`, signals, locale, wide
-  characters.
-- True 32-bit `long` (16-bit alias by ADR 0001).
-- Full preprocessor: `#error`, `#line`, pragmas, variadic macros.
+- Floating point, `setjmp`/`longjmp`, signals, locale, wide characters.
+- Preprocessor: pragma semantics and variadic macro definitions.
 - Diagnostics for an unresolvable `#include` (currently silent).
-- Linker: `--gc-all`, relocatable `-r` links, weak/common symbols, linker
-  scripts, embedded release BIOS selection, BIOS RAM loading.
+- Linker: linker scripts, embedded release BIOS selection, BIOS RAM loading.
 - Distribution: marketplace publication, code signing, installers.
 
 ### Known rough edges
 
 - `build` writes intermediates beside the input, which surprises build
   directories and source trees alike.
-- `--realtime` is approximate, and the monitor is minimal.
+- `--realtime` and `--mhz` are accepted but do not pace execution; the monitor
+  is minimal.
 
 ---
 
@@ -889,8 +899,9 @@ Ordered by value to the teaching story:
 The linker-sized heap is complete: `libc.s` uses `[__heap_start,
 __stack_limit)`, and the heap integration test allocates 20,000 bytes.
 Undefined symbols are now rejected by the assembler with a source-line
-diagnostic. Buffered stdio and the `printf`/`fprintf` formatter are in place;
-`fscanf`, `freopen`, and `tmpfile` remain deferred.
+diagnostic. Buffered stdio, the `printf`/`fprintf` formatter, `fscanf`, `freopen` on
+ordinary streams, and `tmpfile` are in place; `freopen` on the standard streams
+remains deferred.
 
 ---
 

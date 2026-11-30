@@ -13,23 +13,25 @@ This is the 1.0 release of the KR16 16-bit teaching computer and toolchain.
 - Libc: `putchar`, `puts`, `getchar`, `printf` subset, `strlen`, `strcpy`,
   `strcat`, `strcmp`, `memset`, `memcpy`, `atoi`, `abs`, `malloc`, `calloc`,
   `realloc`, `free`, `exit`
+- Buffered stdio over the sandboxed `SYS` services: `fopen`, `fread`, `fwrite`,
+  `fclose`, `fprintf`, `fscanf`, `freopen`, `tmpfile`, the standard streams
 - DAP server, live VS Code extension, locals/globals, multi-frame stack walk
-- Windows and Linux packages, deterministic archives, and CI matrices
+- Windows and Linux packages, deterministic archives, and local test gates
 
 ## Language Scope
 
 KR16 1.0 is a **teaching-subset release**, not a strict ISO C99 implementation.
 
-- `long` and `long long` are 16-bit aliases for `int` (ADR 0001).
+- `long` and `long long` are 32-bit types with 4-byte storage (ADR 0005).
 - Structs/unions, by-value parameters/returns, aggregate initializers,
-  typedefs, enums, and variadic functions are supported.
-- `#line`, pragmas, function pointers, floating point, and the full `printf`
+  typedefs, enums, variadic functions, and function pointers are supported.
+- `#line` is supported. Pragma semantics, floating point, and the full `printf`
   family remain deferred.
 
-See `docs/decisions/0001-16-bit-long.md` and `docs/deferred.md`.
+See `docs/decisions/0005-32-bit-long.md` and `docs/deferred.md`.
 
 ## Verification
 
-The release is gated on Windows Debug/Release, Linux Debug/Clang/GCC
-sanitizer matrices, the doctest/CTest suites, DAP smoke, and VS Code host
-tests.
+The release is gated on Windows Debug/Release, Linux GCC/Clang Debug and
+sanitizer runs, the doctest/CTest suites, the DAP smoke test, and the VS Code
+host test.

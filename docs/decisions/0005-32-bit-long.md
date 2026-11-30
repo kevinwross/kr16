@@ -1,6 +1,6 @@
 # ADR 0005: 32-bit `long` and `long long`
 
-- Status: accepted; implementation in progress
+- Status: accepted; implemented
 - Date: 2026-11-15
 - Supersedes: [0001 16-bit long](0001-16-bit-long.md)
 

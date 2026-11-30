@@ -60,16 +60,14 @@ Use the native preset:
 ```sh
 git switch main
 git pull --rebase --ff-only
-cmake --preset linux-gcc
-cmake --build --preset linux-gcc --parallel $(( $(nproc) - 1 ))
-ctest --preset linux-gcc --output-on-failure
+cmake --preset linux-gcc-debug
+cmake --build --preset linux-gcc-debug --parallel $(( $(nproc) - 1 ))
+ctest --preset linux-gcc-debug --output-on-failure
 ```
 
-- **Do not use `linux-arm64-cross`.** It is a cross-compile preset for an x64
-  host, it takes a toolchain file, and it sets `KR16_BUILD_TESTS=OFF`. On this
-  machine it builds the wrong thing. `linux-gcc` is the native Debug preset with
-  tests on.
-- Re-run `cmake --preset linux-gcc` only when `CMakeLists.txt`,
+- `linux-arm64-release` is the only ARM64 preset and it is native, not a
+  cross-compile; `linux-gcc-debug` is the native Debug preset with tests on.
+- Re-run `cmake --preset linux-gcc-debug` only when `CMakeLists.txt`,
   `CMakePresets.json` or `cmake/` changed.
 - The UI needs SDL3. If configure fails on SDL3, report it; do not install it.
 - Record the durations; a first configure on the Pi is slow.
@@ -85,10 +83,10 @@ SHA:
 - Host: <hostname>
 - Range: 9705ef6..d3404fa, 2 commits
 - Docs-only: no
-- Configure: linux-gcc — ok, 55 s
-- Build: linux-gcc — ok, 9 min
-- Test: linux-gcc — 233/233 passed, 6 min
-- Skipped: none
+- Configure: linux-gcc-debug — ok, 55 s
+- Build: linux-gcc-debug — ok, 9 min
+- Test: linux-gcc-debug — 61/62 passed, 1 skipped by design, 6 min
+- Skipped: kr16.cforu.over-budget (expected under builtin; decision 6)
 - Next: nothing pending
 ```
 

@@ -10,15 +10,15 @@ The reference half of the manual documents the KR16 instruction set, the
 registers, the addressing modes, the stack, the frame pointer, the program
 counter, and the flags register.
 
-The examples were assembled and run with the 0.1.0 toolchain:
+This manual was written against the 1.0.0 toolchain:
 
 ```text
-kr16 0.1.0 (ISA 1, container 1, host ABI 1, debug 1)
+kr16 1.0.0 (ISA 1, container 1, host ABI 1, debug 1)
 ```
 
 The commands below assume that `kr16` is on your `PATH`. If you are using the
 Windows release zip from the repository, the executable is
-`dist/kr16-0.1.0-windows-x64/bin/kr16.exe`; substitute that path for `kr16`.
+`dist/kr16-1.0.0-windows-x64/bin/kr16.exe`; substitute that path for `kr16`.
 
 A note on notation: `Rd` means the destination register, `Rs` the source
 register, `imm` an immediate value, and `label` a symbol. A leading `#` marks an
@@ -373,14 +373,17 @@ After linking, `kr16 dis hello.kr16 --no-hex` prints:
 
 ```text
 .text:
+_start:
   0x0100  MOV R1, #0xF000
   0x0104  MOV R2, #0x118
+.next:
   0x0108  LDB R0, [R2]
   0x010A  CMP R0, #0x0
-  0x010C  BEQ 0x0114
+  0x010C  BEQ .done
   0x010E  STB [R1], R0
   0x0110  INC R2
-  0x0112  BRA 0x0108
+  0x0112  BRA .next
+.done:
   0x0114  MOV R0, #0x0
   0x0116  HLT
 ```
@@ -886,7 +889,9 @@ for each instruction:
   form, depending on the value.
 - A load or store displacement uses the 6-bit indexed form if it is in
   `-32..31`; otherwise it uses a 32-bit indexed form, if one exists.
-- A `Bcc` branch is always a 16-bit conditional branch.
+- A `Bcc` is a 16-bit branch when its target is in `-256..+254` bytes;
+  otherwise the assembler relaxes it into the inverse condition over a 32-bit
+  `JMP`.
 - `JMP label` and `CALL label` are always 32-bit relative forms.
 
 This is why the disassembly of a simple program shows a mix of 2-byte and
@@ -944,7 +949,6 @@ The following are not part of this implementation. Knowing them saves time:
 - `.skip` — use `.space` or `.zero`.
 - `$` as the current-location symbol — use `.`.
 - Local label scopes (`.L` labels are ordinary global-to-the-file labels).
-- Automatic branch relaxation for `Bcc` — an out-of-range branch is an error.
 - Cross-section `Bcc` targets — use `JMP` if the target is in another section.
 - Scaled indexing such as `[R1+R2*2]`, auto-increment, and double indirection.
 - Memory-to-memory operations.
@@ -1504,6 +1508,27 @@ output such as `--trace` or `--stats` goes to standard error.
 
 On `HLT`, the process exit status is `R0 & 0xFF`.
 
+A fault with no handler stops the VM with exit status 1 and prints a report: the
+vector and the faulting instruction, the frame pointer and argument registers, the
+frame chain, and — when the chain cannot name a caller — a scan of the words above
+the interrupted stack pointer. KR16 has no faulting address or access width (every
+address is valid), so the header names the PC, not an address.
+
+```text
+kr16 vm crash.bin --raw --base 0x0100 --symbols crash.sym
+trap 2 (divide by zero) at 0x0110  f+0x0008
+  fp=0xEFFC sp=0xEFFC r0=0x0001 r1=0x0000 r2=0x0000 r3=0x0000
+  stack:
+    #0 0x0110  f+0x0008
+    #1 0x0104  _start+0x0004
+```
+
+The chain is `[R4]` saved frame pointer and `[R4+2]` return address. Builtin `-O1`
+code and hand-written leaves can be frame-less (they only push `R4`), so the walk
+can skip frames; the scan over the words above `SP` then reports a labelled
+`(candidate)` return address instead, which is a heuristic, not a frame. A
+zero-entry `TRAP #n` reports `unhandled trap #n at 0x…`.
+
 Useful VM options:
 
 | Option | Meaning |
@@ -1511,6 +1536,7 @@ Useful VM options:
 | `--raw` | Load a flat binary instead of a container |
 | `--base addr` | Load address for a raw binary |
 | `--bios path` | Load a custom 3.75 KiB BIOS ROM |
+| `--symbols path` | Label a fault report from a `krc --dump-symbols` listing |
 | `--no-bios` | Start directly at the image entry point |
 | `--max-cycles n` | Stop after `n` simulated cycles |
 | `--input path` | Feed scripted bytes to the keyboard |
@@ -1613,7 +1639,7 @@ described in [Appendix B](#appendix-b-the-kr16-bios).
 | `expected [memory] operand` | Use brackets: `LD R0, [R1]`, not `LD R0, R1`. |
 | `LEA has no absolute form` | `LEA` needs `[Rs+disp]`; use `MOV Rd, #symbol` for an absolute address. |
 | `byte indexed form requires a 6-bit displacement` | `LDB`/`LDSB`/`STB` with an index outside `-32..31`; load the displacement into a register or use an absolute byte access. |
-| `branch target out of range` | `Bcc` reaches only `-256..+254` bytes; use `JMP` or restructure. |
+| `branch target out of range` | A branch that relaxation cannot rewrite (external or another section); use `JMP` or `CALL`. |
 | `external branch target is not supported` | Use `JMP`/`CALL` for external targets; `Bcc` must be local and in the same section. |
 | Branch to a label in another section | `Bcc` has no relocation; use `JMP` instead. |
 | `undefined symbol foo` | Add `.extern foo`, check spelling, or link the object that defines it. |
@@ -1719,24 +1745,28 @@ kr16 dis hello.kr16 --no-hex
 
 ```text
 .text:
+_start:
   0x0100  MOV R1, #0xF000
   0x0104  MOV R2, #0x118
+.next:
   0x0108  LDB R0, [R2]
   0x010A  CMP R0, #0x0
-  0x010C  BEQ 0x0114
+  0x010C  BEQ .done
   0x010E  STB [R1], R0
   0x0110  INC R2
-  0x0112  BRA 0x0108
+  0x0112  BRA .next
+.done:
   0x0114  MOV R0, #0x0
   0x0116  HLT
 ```
 
 Now the relocation is resolved: `message` is `0x0118`, and the branch targets
-are absolute addresses.
+are resolved.
 
-In this release, labels are printed when disassembling a relocatable `.o` but
-not when disassembling a linked `.kr16`. Linked images are printed numerically.
-Use the linker map to correlate addresses with symbol names:
+Labels are printed for both a relocatable `.o` and a linked `.kr16`: the
+disassembler builds its label table from the container's symbol table, and the
+linker keeps symbols unless the image was linked with `--strip`. A stripped
+image prints numeric targets; use the linker map then:
 
 ```text
 kr16 ld hello.o -o hello.kr16 --map hello.map
@@ -2047,10 +2077,10 @@ The target is:
 target = address_of_branch + 2 + displacement * 2
 ```
 
-The range is `-256..+254` bytes (`-128..+127` words). The assembler does not
-relax an out-of-range `Bcc`; it reports an error. For longer distances, use
-`JMP`. A `Bcc` target must also be in the same section as the branch; use `JMP`
-for a cross-section target.
+The range is `-256..+254` bytes (`-128..+127` words). The assembler relaxes an
+out-of-range `Bcc` into the inverse condition over a 32-bit `JMP`, so no
+manual splitting is needed. A `Bcc` target must still be in the same section as
+the branch; use `JMP` for a cross-section target.
 
 ### 11.9 Jump and call modes
 
@@ -3559,11 +3589,11 @@ continue with the next instruction.
 **Cycles:** 1 if not taken, 2 if taken.
 
 **Notes:** The displacement is an 8-bit signed number of words, so the range is
-`-128..+127` words (`-256..+254` bytes). The assembler does not automatically
-relax an out-of-range branch; it reports `branch target out of range`. Use a
-`JMP` for longer distances. A `Bcc` target must also be in the same section as
-the branch. The assembler emits no relocation for `Bcc`; a branch to another
-section is silently wrong. Use `JMP` for cross-section or external targets.
+`-128..+127` words (`-256..+254` bytes). The assembler relaxes an out-of-range
+branch into the inverse condition over a 32-bit `JMP`. A `Bcc` target must
+still be in the same section as the branch; the assembler emits no relocation
+for `Bcc`, and a branch to another section is silently wrong. Use `JMP` for
+cross-section or external targets.
 
 `BRA` is condition 14 (always). `BNV` is condition 15 (never), useful rarely.
 `BHS` is `BCS`; `BLO` is `BCC`; `BAL` is `BRA`.
@@ -3838,11 +3868,15 @@ The block layout is:
 
 The VM validates the block and guest pointers, performs the service, writes
 status/results, leaves `R0` unchanged, and advances `PC`. An invalid block
-returns `EFAULT` (status 5); an unimplemented service returns `ENOSYS`
-(status 8). Version 1 implements `SYS_VERSION` (`#0`):
+returns `EFAULT` (status 5); an unknown service returns `ENOSYS` (status 8).
+Version 1 implements all fourteen services, `SYS_VERSION` (`#0`) through
+`SYS_FSINFO` (`#13`); [systemservices.md](systemservices.md) has each one. For
+`SYS_VERSION`:
 
 - `result0` = host ABI version (1)
-- `result1` = console file-descriptor bitmask (16)
+- `result1` = capability bits: 0 filesystem, 1 directories, 2 time, 3 random,
+  4 console descriptors, 5 filesystem information. Bit 4 is always set; bits
+  0, 1 and 5 are set unless `--no-host-fs` disables the sandbox.
 - `result2` = 0
 
 The disassembler prints known service names, such as
@@ -4191,19 +4225,15 @@ To decode a 16-bit instruction:
 ## 20. Implementation notes for this release
 
 The ISA reference and this manual describe the architecture. A few details of
-the 0.1.0 implementation are worth knowing because they affect day-to-day use.
+the 1.0.0 implementation are worth knowing because they affect day-to-day use.
 
-### 20.1 Branch relaxation is not implemented
+### 20.1 Branches are relaxed
 
-`Bcc` is always a 16-bit instruction with an 8-bit signed word displacement.
-The assembler does not replace an out-of-range branch with an inverted branch
-around a `JMP`. It reports:
-
-```text
-branch target out of range
-```
-
-Use `JMP` for long distances, or restructure the code.
+An out-of-range `Bcc` is not an error. The assembler rewrites it as the inverse
+condition over a 32-bit `JMP` and re-lays out the section until every
+displacement fits, so a large function needs no manual splitting. A target that
+cannot be relaxed — an external symbol, or a label in another section — is
+still rejected; use `JMP` or `CALL` there.
 
 ### 20.2 `.L` labels are ordinary labels
 
@@ -4219,11 +4249,12 @@ declare external symbols:
 .extern putchar
 ```
 
-### 20.4 Linked-image disassembly is numeric
+### 20.4 Disassembly labels come from the symbol table
 
-The disassembler prints labels for relocatable `.o` files. For a linked `.kr16`,
-it prints numeric addresses. Use `kr16 ld --map` to correlate addresses and
-symbols.
+The disassembler prints labels for both a relocatable `.o` and a linked
+`.kr16`. A linked image keeps its symbols unless it was linked with `--strip`;
+a stripped image prints numeric targets. `kr16 ld --map` correlates addresses
+and symbols either way.
 
 ### 20.5 16-bit displacements print unsigned
 
@@ -4284,8 +4315,8 @@ timer advances only with simulated cycles.
 
 ## Appendix A: complete example programs
 
-The listings in this appendix are complete and were assembled and run with the
-0.1.0 toolchain. They are a good starting point for experiments.
+The listings in this appendix are complete programs. They are a good starting
+point for experiments.
 
 ### A.1 Print one character
 

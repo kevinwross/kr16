@@ -15,10 +15,11 @@ KR16 is a 16-bit teaching computer with a single-binary toolchain:
 Every tool has detailed option help: `kr16 <command> --help` (or
 `kr16 help <command>`).
 
-The design specification is [kr16-plan.md](kr16-plan.md); the planned
+[kr16-final-plan.md](kr16-final-plan.md) describes the system as built;
+[kr16-plan.md](kr16-plan.md) is the original design. The
 [system services C interface](systemservices.md) defines the `SYS` ABI and
-service structures. The implementation plan, milestones, test gates, and work
-log are in [implementation.md](implementation.md).
+service structures. The milestones, test gates, and work log are in
+[implementation.md](implementation.md).
 
 ## Status
 
@@ -26,7 +27,7 @@ The **1.0.0 teaching-toolchain release** is published at
 <https://github.com/kevinwross/kr16/releases/tag/v1.0.0>. It includes the
 Windows zip, VS Code VSIX, and SHA256SUMS.
 
-Milestones M0–M12 are implemented. The working pipeline is:
+Milestones M0–M13 are implemented. The working pipeline is:
 
 ```text
 C or assembly → .o → .kr16 → VM
@@ -66,11 +67,12 @@ local/global/static variables, qualifiers, `if`/`else`, `while`, `do`/`while`,
 parameters/returns and aggregate initializers), compound assignments, casts,
 and `goto` labels. The assembler relaxes branches that leave the 8-bit `Bcc`
 range, so large C functions assemble without splitting. A small `libc.s`
-provides `putchar`, `puts`, `getchar`, buffered `fopen`/`fread`/`fwrite`/
-`fclose`, `fprintf`, and `printf` with `%d`, `%i`, `%u`, `%x`, `%X`, `%o`,
-`%p`, `%c`, `%s`, `%%`, width and padding, plus string functions, `atoi`,
-`abs`, a first-fit heap allocator (`malloc`, `calloc`, `realloc`, `free`),
-and `exit`.
+provides `putchar`, `puts`, `getchar`, string functions, `atoi`, `abs`, a
+first-fit heap allocator (`malloc`, `calloc`, `realloc`, `free`), and `exit`.
+`resources/fileio.c`, compiled by `kr16 cc`, provides buffered
+`fopen`/`fread`/`fwrite`/`fclose`, `fscanf`, `freopen` on ordinary streams,
+`tmpfile`, `setvbuf`, `ungetc`, and `printf`/`fprintf` with `%d`, `%i`, `%u`,
+`%x`, `%X`, `%o`, `%p`, `%c`, `%s`, `%%`, width and padding.
 
 `long` and `long long` are 32-bit types with 4-byte storage, `sizeof`,
 add/subtract/multiply/divide, shifts, bitwise operations, comparisons, assignment, compound assignment, `++`/`--`, and constant
@@ -82,8 +84,8 @@ and a scalar IR/graph-coloring backend where supported); `-O0` keeps the
 straightforward stack-based codegen for stepping and teaching. Debug builds
 (`-g`) use the simpler backend so frame-based debug variables stay valid.
 Floating point is explicitly out of scope (ADR 0004).
-Strict C99 conformance, preprocessor pragma semantics, and
-`fscanf`/`freopen`/`tmpfile` remain deferred beyond 1.0.
+Strict C99 conformance and preprocessor pragma semantics remain deferred; the
+remaining stdio gap is `freopen` on the standard streams.
 
 The DAP TCP server, live VS Code debug session, locals/globals scopes,
 multi-frame stack walking, memory/disassembly/evaluate views, and terminal
@@ -100,32 +102,38 @@ Requirements:
   - Windows: Visual Studio 2026 or Ninja + MSVC
   - Linux: GCC 13+ or Clang 16+
 
-Windows with Ninja + MSVC (from a developer command prompt):
+On Windows, use **Developer PowerShell for VS 18** (Start menu, or
+`Launch-VsDevShell.ps1 -Arch amd64 -HostArch amd64`). It puts `cl.exe`, the
+Windows SDK, `INCLUDE`, and `LIB` in the environment; a plain PowerShell fails
+with `fatal error C1083: Cannot open include file: 'filesystem'`.
 
 ```text
-cmake --preset windows-ninja
+cmake --preset windows-ninja-debug -DKR16_KRC_PREFIX=..\build\family-prefix
 cmake --build --preset windows-ninja-debug
 ctest --preset windows-ninja-debug
 ```
 
-Visual Studio generator:
+With the Visual Studio generator, use `windows-msvc-debug` in place of
+`windows-ninja-debug`:
 
 ```text
-cmake --preset windows-vs2026
-cmake --build --preset windows-vs2026-debug
-ctest --preset windows-vs2026-debug
+cmake --preset windows-msvc-debug -DKR16_KRC_PREFIX=..\build\family-prefix
+cmake --build --preset windows-msvc-debug
+ctest --preset windows-msvc-debug
 ```
 
 Linux:
 
 ```text
-cmake --preset linux-gcc
+cmake --preset linux-gcc-debug
 cmake --build --preset linux-gcc-debug
 ctest --preset linux-gcc-debug
 ```
 
-The Ninja presets require a developer environment with `cl`, `g++`, or
-`clang++` on `PATH`.
+`KR16_KRC_PREFIX` names the installed `krc-toolchain` package; the family
+checkout keeps it at `../build/family-prefix`. Presets are named for their
+configuration, so there is no bare `windows-ninja`, `windows-vs2026`, or
+`linux-gcc` preset.
 
 ### Toolchain selection
 
@@ -139,7 +147,7 @@ The Ninja presets require a developer environment with `cl`, `g++`, or
   `KR16_KRC_SYSROOT`.
 
 ```text
-cmake --preset windows-ninja -DKR16_TOOLCHAIN=krc ^
+cmake --preset windows-ninja-debug -DKR16_TOOLCHAIN=krc ^
   -DKR16_KRC_PREFIX=<krc-toolchain install prefix> ^
   -DKR16_KRC_SYSROOT=<sysroot directory>
 cmake --build --preset windows-ninja-debug
@@ -232,11 +240,12 @@ the embedded fonts, and the runtime resources (`libc.s`, `fileio.c`, and
 `systemservices.h`), so it needs no separate resource directory. The Windows
 `kr16.exe` is also self-contained: it embeds the fonts and falls back to
 embedded `libc.s`, `fileio.c`, and `systemservices.h` when no `resources/`
-directory is present. The checked-in prebuilt resources are verified against
-their sources by the resource test. Both packagers honor `SOURCE_DATE_EPOCH`;
+directory is present. The embedded copies are verified against `resources/` by
+the resource test. Both packagers honor `SOURCE_DATE_EPOCH`;
 the Windows zip was verified byte-identical across two runs with the same
-epoch. The tag workflow in `.github/workflows/release.yml` publishes the
-Windows exe, both AppImages, the VS Code VSIX, and `SHA256SUMS`.
+epoch. Packaging is local: `scripts/package.ps1` writes the Windows zip and
+`SHA256SUMS`, and `packaging/linux/package-appimage.sh` writes the AppImages.
+No hosted workflow builds or publishes them.
 
 The Windows zip includes `install.ps1` and `uninstall.ps1`. Extract it and run:
 
@@ -248,10 +257,9 @@ The installer copies KR16 under `%LOCALAPPDATA%\Programs\KR16`, adds its `bin`
 directory to the user `PATH`, and creates a Start Menu shortcut. Pass
 `-NoPath` or `-NoShortcut` to skip either step, or `-InstallDir <path>` to
 choose a different location. Release packaging signs the staged `kr16.exe`
-when `KR16_SIGN_CERT` points at a `.pfx`; no certificate means an unsigned
-build. The release workflow reads `WINDOWS_PFX_BASE64` and
-`WINDOWS_PFX_PASSWORD` to create that certificate, and publishes the VS Code
-extension when `VSCE_PAT` is present; missing secrets skip those steps.
+when `KR16_SIGN_CERT` points at a `.pfx` and `KR16_SIGN_PASSWORD` supplies its
+password; no certificate means an unsigned build. The VS Code extension is
+packaged separately with `vsce`.
 
 The interactive shell remains available explicitly:
 
@@ -284,16 +292,17 @@ kr16 C:\work> dap --force hello.kr16
 
 ## Tests
 
-Tests use vendored doctest and CTest. Test labels include `unit`, `golden`,
-`integration`, `regression`, `fuzz`, and `slow`. The current suite includes
+Tests use vendored doctest and CTest. Test labels are `unit`, `cli`, `smoke`,
+`integration`, and `policy`. The current suite includes
 assembler/disassembler tests, CPU/device/interrupt tests, container fixtures,
 linker relocation tests, VM boot/argv/headless tests, debug-line tests,
 host-call tests, compiled-C end-to-end execution tests, and the
 [C-for-U compiler test](tests/kevin/C-for-U.c), which emits assembler and has
 its generated program assembled, linked, and executed by CTest.
 
-The test presets run four CTest jobs. The C-for-U tests share a resource lock
-because they write the same generated assembler file.
+The test presets set no job count; pass `-j` to `ctest` to run in parallel.
+The C-for-U tests share a resource lock because they write the same generated
+assembler file.
 
 Run the suite once per toolchain. Under `krc` the five positive C-for-U checks
 become one negative test, `kr16.cforu.over-budget`, which asserts the link fails

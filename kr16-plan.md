@@ -1,15 +1,16 @@
 # KR16 Virtual Computer — Design Plan
 
-**Status:** Draft — CPU architecture proposed; assembler, compiler, linker, VM, and DAP pending
-**Last updated:** 2026-10-27
+**Status:** Design history. The implementation is complete; `kr16-final-plan.md`
+describes what exists.
+**Last updated:** 2026-11-27
 **Implementation language:** C++20 (host toolchain)
 **Targets:** Windows 10/11 (Visual Studio 2026) and Linux (GCC/Clang)
 **Distribution:** one `kr16` executable
 
-> This is a living design document. Section 5 defines the CPU in detail.
-> Sections 6–10 are placeholders for the next design rounds. Nothing here
-> has been implemented yet. Exact opcode assignments in Section 5.6 are
-> provisional until the ISA is frozen.
+> This document records the original design intent. Sections 6–10 were written
+> as design rounds; the as-built description, including every place the code
+> departed from this plan, is in [`kr16-final-plan.md`](kr16-final-plan.md).
+> `docs/isa.md` is normative for encodings.
 
 ---
 

@@ -32,11 +32,16 @@ The VM exits with `R0 & 0xFF` after `HLT`.
 for every statement, which makes the assembly-to-memory mapping visible:
 
 ```text
-0x0000   .text
-0x0000   .global _start
-0x0000   _start:
-0x0000  87 11    MOV R0, #7
-0x0002  00 88    HLT
+; krc listing
+; program.s
+; target kr16
+
+; .text
+00000000                       .text
+00000000                       .global _start
+00000000                       _start:
+00000000  8711                   MOV R0, #7
+00000002  0088                   HLT
 ```
 
 Addresses are section-relative for a `.o`. With `--raw --base 0x100` the same
@@ -54,10 +59,12 @@ The teaching C compiler in this repository follows that layout.
 
 ## 4. C subset
 
-Supported today: `int`/`char`, pointers, arrays, functions, locals/globals,
-`if`/`else`, `while`, `do`/`while`, `for`, `switch`/`case`/`default`, `enum`,
-`typedef`, `struct`/`union`, `return`, arithmetic/comparison/logical operators,
-strings, and `main(argc, argv)`.
+Supported today: `int`/`char`/`_Bool`, 32-bit `long`, pointers and function
+pointers, arrays, functions and prototypes, `stdarg.h` varargs,
+locals/globals/statics, `if`/`else`, `while`, `do`/`while`, `for`,
+`switch`/`case`/`default`, `enum`, `typedef`, `struct`/`union` (including
+by-value parameters, returns, and aggregate initializers), `goto`, strings, and
+`main(argc, argv)`.
 
 Example:
 

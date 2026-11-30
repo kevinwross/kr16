@@ -456,10 +456,10 @@ event terminated
 | `evaluate` for hovers | yes |
 | function breakpoints | yes, but resolved by symbol name, so not useful for raw images |
 | single-thread execution requests | yes |
-| conditional breakpoints, hit counts | no |
-| step back, restart | no |
-| `setVariable` | no |
-| delayed stack traces, loaded sources | no |
+| conditional breakpoints, hit counts | yes, for simple register/PC comparisons |
+| step back, restart | yes |
+| `setVariable` | yes |
+| delayed stack traces, loaded sources | yes |
 
 Two caveats for a compiler author:
 

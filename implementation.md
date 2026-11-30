@@ -1,9 +1,9 @@
 # KR16 Implementation Plan
 
-Status: planning complete; implementation not started
+Status: M0–M13 complete; 1.0.0 released
 Companion specification: [kr16-plan.md](kr16-plan.md)
 Target release: `1.0.0` (first classroom release; development starts at `0.1.0`)
-Last updated: 2026-10-27
+Last updated: 2026-11-27
 
 ## 1. Purpose and Rules
 
@@ -40,12 +40,15 @@ Rules:
 | M5 | VM host and CLI | Complete | Batch/VM gate |
 | M6 | Linker and runtime linking | Complete | `.kr16` toolchain gate |
 | M7 | Debug information and `kr16 debug` | Complete | Debug-format gate |
-| M8 | C front end | Complete (teaching subset, ADR 0001) | C front-end gate |
-| M9 | C backend, ABI, and runtime | Complete (teaching subset, ADR 0001) | C execution gate |
-| M10 | Host services (`SYS`) | Complete (host core) | Host-call gate |
+| M8 | C front end | Complete (teaching subset) | C front-end gate |
+| M9 | C backend, ABI, and runtime | Complete (teaching subset, ADR 0005 `long`) | C execution gate |
+| M10 | Host services (`SYS`) | Complete (file, directory, time, random, filesystem information) | Host-call gate |
 | M11 | DAP and VS Code extension | Complete (DAP/VS Code, locals/globals, live session) | Debug-session gate |
-| M12 | Bootstrap, CI, and release | Complete (0.1.0 published, CI green) | Release-candidate gate |
+| M12 | Bootstrap, CI, and release | Complete (0.1.0 published) | Release-candidate gate |
 | M13 | Hardening, curriculum, `1.0.0` | Complete (1.0.0 published) | 1.0 gate |
+
+Hosted GitHub Actions were removed on 2026-11-23; the gates run locally on
+Windows, in the WSL mirror, and on the ARM64 tester.
 
 Dependency order:
 
@@ -84,24 +87,25 @@ A release gate additionally requires:
 | Layer | Location | Purpose |
 |---|---|---|
 | Unit | `tests/unit/` | ISA, container, parser, linker, VM, DAP protocol |
-| Golden | `tests/golden/` | Exact bytes, maps, listings, debug dumps |
+| Golden | `tests/golden/` | Generator for the exact-bytes containers the unit tests read |
 | Integration | `tests/integration/` | Assemble/link/run programs headlessly |
-| Regression | `tests/regression/` | Every fixed bug, named by issue |
-| Conformance | `tests/conformance/` | ISA encodings, ABI calls, container layout |
-| Fuzz | `tests/fuzz/` | Container, assembler, compiler, DAP parsers |
-| Cross-platform | CI | Windows/Linux parity |
-| Determinism | CI | Repeat builds/archives and compare hashes |
+| Support | `tests/support/` | Heap invariant checker and churn test |
+| Benchmarks | `tests/benchmarks/` | Loop and optimizer measurements |
+| Larger programs | `tests/kevin/` | The C-for-U compiler and the stdio/sysfile/args workloads |
+| Cross-platform | local gates | Windows native, WSL, and the ARM64 tester |
+| Determinism | local gates | Repeat builds/archives and compare hashes |
 
 ### 4.2 Rules
 
 - Use vendored doctest for unit tests and CTest for registration.
-- Test labels: `unit`, `golden`, `integration`, `regression`, `fuzz`, `slow`.
+- Test labels: `unit`, `cli`, `smoke`, `integration`, `policy`.
 - Integration tests run `kr16 vm --headless` and compare stdout, stderr, and
   exit code. They must not require a TTY.
-- Golden files are checked in and reviewed like code.
-- A regression test name includes a stable issue key, for example
-  `reg-container-0007-bad-crc`.
-- Fuzz targets run with a time/iteration cap in CI; longer runs are manual.
+- Golden containers are generated at build time into `<build>/golden`; only the
+  generator and its README are tracked.
+- A regression test keeps a stable issue key in its name where one exists.
+- The fuzz smoke scripts (`scripts/fuzz-smoke.ps1`) run manually; they are not
+  part of the CTest suite.
 - No test may depend on wall-clock timing. Timer tests use simulated cycles.
 - No test may depend on the developer's CWD; use temp directories.
 - Windows path tests use short paths and avoid case-only duplicate names where
@@ -109,14 +113,15 @@ A release gate additionally requires:
 
 ### 4.3 Standard commands
 
-Exact preset names are fixed in M0. The expected forms are:
+The presets are named for their configuration. On Windows, run them from
+Developer PowerShell for VS 18:
 
 ```text
-cmake --preset windows-vs2026
-cmake --build --preset windows-vs2026-debug
-ctest --preset windows-vs2026-debug
+cmake --preset windows-ninja-debug -DKR16_KRC_PREFIX=..\build\family-prefix
+cmake --build --preset windows-ninja-debug
+ctest --preset windows-ninja-debug
 
-cmake --preset linux-gcc
+cmake --preset linux-gcc-debug
 cmake --build --preset linux-gcc-debug
 ctest --preset linux-gcc-debug
 
@@ -630,7 +635,7 @@ preprocessor are not part of the current teaching subset.
 - [x] Implement the teaching libc subset: `putchar`, `puts`, `getchar`,
       `printf` (`%d`, `%s`, `%c`, `%%`), and `exit`.
 - [x] Defer 32-bit helpers for divide/modulo/shifts under ADR 0001; `long` is
-      a 16-bit alias in 1.0.
+      a 16-bit alias in 1.0 (superseded by ADR 0005).
 - [x] Emit source `.loc` line data and `.debug_types`/`.debug_vars`/
       `.debug_frames` from the compiler with `-g`.
 - [x] Implement the `__host_call` intrinsic for host services.
@@ -908,21 +913,22 @@ At each gate:
 | Contract drift during implementation | Rework across tools | Update `kr16-plan.md` first; golden conformance tests |
 | C ABI/codegen complexity | Late C failures | ABI tests early in M9; small C corpus grows continuously |
 | TTY/console behavior differs | Debug workflow breaks | Integrated-terminal tests; `--line-input` fallback; manual smoke |
-| Bootstrap resources drift | Non-reproducible releases | `bootstrap-check`; manifest hashes; CI hash comparison |
+| Bootstrap resources drift | Non-reproducible releases | `bootstrap-check`; manifest hashes; the gate compares them |
 | Windows/Linux path differences | Debugger/source failures | Relative source paths; case-insensitive dedup; cross-platform tests |
-| Scope creep into deferred features | 1.0 slips | Deferred list in M13; no file I/O, installers, arm64, marketplace in v1 |
+| Scope creep into deferred features | 1.0 slips | Deferred list in M13 and §8; features stay out until tracked there |
 
 ## 8. Post-v1 Backlog
 
 Tracked but intentionally outside `1.0.0`:
 
-- Host filesystem services, `FILE*`, and the `./sandbox` quota implementation.
 - BIOS RAM/`--bios-ram` and stateful ROM data.
-- Linker scripts, `--gc-all`, partial linking `-r`, weak/common symbols.
+- Linker scripts and embedded release BIOS selection.
 - JSON map and `kr16 debug --json`/`kr16 version --json`.
-- VS Code marketplace publishing, code signing, MSI/deb/rpm installers.
-- Linux arm64 and Windows arm64 builds.
-- `-O1`, location lists, additional debugger features.
+- VS Code marketplace publishing, signing-certificate provisioning, MSI/deb/rpm
+  installers, and Windows arm64 builds.
+- Location lists and further debugger features.
+- `freopen` on the standard streams, directory/stat convenience wrappers in
+  libc, and the rest of the POSIX surface.
 - More devices and more C library coverage.
 
 ## 9. Log
@@ -3833,5 +3839,37 @@ The two golden containers (`exec_min.kr16`, `rel_min.o`) were deleted from track
 
 The repository points at the family build guide. `AGENTS.local.md` now opens with a Family build guide section naming `docs/kr-build-instructions.md` (or the sibling path in a WSL mirror), so a session that starts a build finds the preset names, gate flags, prefixes and the generated test images before configuring. Documentation only: no build.
 
-- **2026-11-28T14:19:05-08:00** — `krc_cycles()` returns timer 0's up-counter. A stopped timer does not count, so the first call starts it with prescale 0 and its interrupt off; a program that needs timer 0 for interrupts must configure it first.
+### 2026-11-27T07:17:26-08:00 — Documentation synced with the 1.0.0 tree
 
+- Audited the Markdown documents against the source and the built binary. Corrected the non-formal documents; the four formal documents are recorded in `docs/doc-sync-proposal.md` for approval rather than edited.
+- Fixed the dead preset names (`windows-ninja-debug`, `windows-msvc-debug`, `linux-gcc-debug`) in README, implementation.md, RELEASE.md, and the ARM64 tester instructions. `AGENTS.local.md` gained a Build (Windows) section naming Developer PowerShell for VS 18, the `KR16_KRC_PREFIX` configure argument, the 62-row suite, an environment record, and a definition of done.
+- Moved shipped work out of the deferred lists: 32-bit `long`, function pointers, `--gc-all`/`-r`, weak/common symbols, host filesystem services, `-O1`, `fscanf`/`freopen`/`tmpfile`, buffered stdio, and Linux ARM64.
+- Corrected branch relaxation, linked-image disassembly labels, `WAIT`, the implemented `SYS` set and capability bits, DAP capabilities, golden fixture generation, test labels, and the `long` data model.
+- Removed claims that hosted GitHub Actions build or publish this tree. The workflows were deleted on 2026-11-23, and `kr16.release.policy` fails if `.github/workflows` returns.
+- Tests: built and ran `windows-ninja-debug` from Developer PowerShell for VS 18: 62 rows, 61 passed, 1 skipped by design (`kr16.cforu.over-budget`). `kr16 version` prints `kr16 1.0.0 (ISA 1, container 1, host ABI 1, debug 1)`.
+- Regressions: none; documentation only.
+- Found, not fixed: `scripts/gate-windows.ps1` asserts 61 rows while the preset registers 62, so the family gate stops before `ctest`; it also assumes the Microsoft C++ environment instead of setting it up. A code change is pending approval.
+
+### 2026-11-27T08:07:11-08:00 — Formal documents synced; gate fixed
+
+- Applied `docs/doc-sync-proposal.md` to `kr16-plan.md`, `kr16-final-plan.md`, `docs/isa.md`, and `systemservices.md`: 32-bit `long` (ADR 0005), the fourteen implemented `SYS` services and their capability bits, `WAIT`/`BRK` as the VM executes them, buffered stdio and the remaining `freopen` gap, the read/write/readdir error codes, the current preset names, no hosted CI, and the generated golden containers.
+- `kr16-plan.md` now states that it is design history; `kr16-final-plan.md` is re-baselined to `24e158a`.
+- Fixed `scripts/gate-windows.ps1`: the row assertion is 62, and the script resolves MSVC itself through `vswhere` and `vcvarsall` instead of assuming an initialized shell.
+- Corrected `RELEASE_NOTES-1.0.0.md`: `long` is 32-bit (ADR 0005), function pointers and `#line` are supported, buffered stdio is listed, and the verification paragraph no longer claims CI matrices.
+- Tests: `scripts/gate-windows.ps1` passes end to end (`GATE KR16: PASS (windows-ninja-debug)`), 62 rows, 61 passed, 1 skipped by design; the script resolved MSVC 19.52.37029.
+- Regressions: none.
+
+
+### 2026-11-28T18:48:25-08:00 — The fault report names the vector, the PC and the frames
+
+`kr16 vm` printed only `unhandled exception N` when a fault had no handler, which named neither the instruction nor the caller. It now prints a report.
+
+- `include/kr16/cpu.hpp` gained `Cpu::Fault {valid, vector, pc, trap}` and `fault()`; `src/cpu/cpu.cpp` records it in `raise_exception`'s zero-handler branch and for a zero-entry `TRAP #n` (number and PC). A handled exception and `HLT` leave it invalid, and `reset()` clears it.
+- `include/kr16/vm.hpp`: `VmOptions::symbols_path`, and `VmResult::FaultReport` carrying vector, pc, trap, fp, sp, r0-r3, labelled frames, the unwind stop, candidates and the formatted text.
+- `src/vm/runner.cpp` walks `[R4]` saved FP and `[R4+2]` return address (16 frames, even FP, 0x0100-0xEFFE, stops at a zero saved frame or a non-rising one) and labels each PC from a `krc --dump-symbols` listing. When the chain yields fewer than two frames it scans 256 bytes above the pre-step SP for words inside a known function and prints them as `(candidate)`.
+- `src/cli/commands.cpp` takes `--symbols <path>` on `vm` and prints the report instead of the bare error. KR16 has no faulting address or access width, so the header names the vector and the PC; a zero-entry software trap says `unhandled trap #n at 0x…`.
+- Builtin `-O1` code and hand-written leaves can be frame-less (they only push `R4`), so the walk can skip frames; the scan is the fallback and is documented as a heuristic in `KR16-Assembly-Language.md`.
+- Tests: CPU fault-record cases (divide by zero, odd fetch, `TRAP`, handled exception, `HLT`, reset); VM-level framed and frame-less report cases; six integration rows (`kr16.as.trap_div0`, `kr16.vm.trap_report`, `kr16.vm.trap_label`, `kr16.vm.trap_nosymbols`, `kr16.as.trap_frameless`, `kr16.vm.trap_frameless`).
+- Verified: `windows-ninja` builds clean; the full suite is 68 rows, 67 passed and 1 skipped by design (`kr16.cforu.over-budget`). The gate row assertion and `AGENTS.local.md` moved from 62 to 68.
+
+- **2026-11-28T14:19:05-08:00** — `krc_cycles()` returns timer 0's up-counter. A stopped timer does not count, so the first call starts it with prescale 0 and its interrupt off; a program that needs timer 0 for interrupts must configure it first.

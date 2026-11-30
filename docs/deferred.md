@@ -14,11 +14,11 @@ release.
   formatting, `fscanf`, `freopen` on ordinary streams, `tmpfile`, buffered
   stdin, `setvbuf`, and `ungetc` are implemented.
 - BIOS RAM loading, embedded release BIOS selection, and linker scripts.
-- arm64 hosts.
 - Real-time pacing accuracy and the full interactive monitor.
 - DAP threaded console coordination and live VSIX marketplace publishing.
   The DAP TCP server, memory/disassembly/evaluate views, function-entry
   breakpoints, basic VS Code extension, and VSIX packaging exist.
+- Windows ARM64 builds; Linux ARM64 is built and tested by the ARM64 tester.
 
 ## C language and runtime
 

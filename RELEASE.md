@@ -11,7 +11,7 @@ cmake --preset windows-ninja-release
 cmake --build --preset windows-ninja-release
 ctest --preset windows-ninja-release
 
-cmake --preset linux-gcc
+cmake --preset linux-gcc-debug
 cmake --build --preset linux-gcc-debug
 ctest --preset linux-gcc-debug
 ```
@@ -58,21 +58,20 @@ The AppImage installs `libc.s`, `fileio.c`, and `systemservices.h` under
 `usr/share/kr16`, so `kr16 build` works without an external resource tree.
 `SOURCE_DATE_EPOCH` defaults to the latest commit time.
 
-The ARM64 AppImage is built on the native ARM64 runner in
-`.github/workflows/release.yml`.
+The ARM64 AppImage is built on the ARM64 host with the same script.
 
 ## 5. Code signing — **secret**
 
-Required repository secret:
+Signing reads the certificate from the environment; nothing is stored in the
+repository:
 
 ```text
-WINDOWS_PFX_BASE64
-WINDOWS_PFX_PASSWORD   (optional for an unprotected PFX)
+KR16_SIGN_CERT       path to a .pfx
+KR16_SIGN_PASSWORD   optional, for a protected PFX
 ```
 
-The Windows job decodes the PFX and sets `KR16_SIGN_CERT` /
-`KR16_SIGN_PASSWORD`; `scripts/package.ps1` calls `signtool` before building
-the zip. If the secret is absent the build is unsigned but still succeeds.
+`scripts/package.ps1` calls `signtool` before building the zip. Without a
+certificate the build is unsigned but still succeeds.
 
 For a local signed package:
 
@@ -84,28 +83,24 @@ pwsh -NoProfile -File scripts/package.ps1
 
 ## 6. Marketplace publishing — **secret**
 
-Required repository secret:
+Publishing reads `VSCE_PAT` from the environment; nothing is stored in the
+repository. The extension publisher (`kr16`) must exist on the marketplace and
+the token must be allowed to publish it.
 
-```text
-VSCE_PAT
-```
-
-The VS Code job packages `dist/kr16-debug.vsix` unconditionally and runs
-`vsce publish` only when `VSCE_PAT` is present. The extension publisher
-(`kr16`) must exist on the marketplace and the token must be allowed to publish
-it.
-
-Local package check:
+Package the extension with the manifest version from `vscode/package.json`:
 
 ```text
 cd vscode
-npx --yes @vscode/vsce package --no-dependencies -o ../dist/kr16-debug.vsix
+npx --yes @vscode/vsce package --no-dependencies -o kr16-debug-1.2.0.vsix
 ```
+
+`scripts/package.ps1` copies a VSIX into the Windows zip only when
+`vscode/kr16-debug-<product version>.vsix` exists; with the extension at 1.2.0
+that name does not match, so upload the VSIX as a release asset.
 
 ## 7. Publish the GitHub release
 
-The tag workflow runs the Windows, Linux x64, Linux ARM64, and VS Code jobs,
-then uploads:
+Assemble the release on the machines that own each artifact, then upload:
 
 - `kr16.exe`
 - `kr16-1.0.0-windows-x64.zip`
@@ -115,12 +110,12 @@ then uploads:
 - `SHA256SUMS`
 
 Before tagging, confirm the intended versions in `CMakeLists.txt`,
-`vscode/package.json`, and `RELEASE_NOTES-1.0.0.md`, and that the workflow's
-artifact filenames match the package scripts.
+`vscode/package.json`, and `RELEASE_NOTES-1.0.0.md`, and that the artifact
+filenames match the package scripts.
 
 ## What still needs a human
 
 - provisioning the signing certificate
 - provisioning `VSCE_PAT` and confirming the marketplace publisher
-- running the tag workflow and checking the published release assets
+- assembling the release and checking the published assets
 

@@ -3,7 +3,7 @@
 Each backend implements `kr16::ui::Canvas` and `kr16::ui::Window`, owns the
 native event loop, and translates native input into `kr16::ui::Event`.
 
-Planned layout:
+Layout:
 
 ```
 src/platform/ui/win32/   Win32 window, GDI canvas, native dialogs, clock

@@ -201,12 +201,10 @@ and the breakpoint counts. While editing it also shows the hex hint and the
 
 These are deliberately in the reference harness, not product fixes:
 
-1. **Source path repair.** The compiler writes raw Windows paths into `.file` /
-   `.debug_sources`, and the assembler's string unquoting turns `\r`, `\n` and
-   `\t` into control characters. A path containing `\repos` therefore stores a
-   carriage return and cannot be opened. The harness turns those control
-   characters back into `\r`, `\n`, `\t` for display and file access. The product
-   fix is to emit escaped backslashes or forward slashes in `.file`.
+1. **Source path repair.** A path containing `\r`, `\n` or `\t` would be
+   escape-mangled if the compiler wrote a raw Windows path into `.file`. It does
+   not: `escape_debug_path` doubles `\` and `"`, so `.debug_sources` holds an
+   openable path and the harness repair is a no-op.
 2. **Out-of-order line rows are dropped.** The linker relocates `.crt0` line
    rows by `.text`'s placement, so `_start`'s rows land on the first bytes of
    the first C function. Rows that go backwards inside a `.debug_line` section
@@ -224,8 +222,8 @@ breakpoints, no undo for register/variable/byte edits, the help text is static
 copy (it lists all operands rather than the one under the cursor), and the
 keyboard shortcuts need a focused window.
 
-The reference harness also found the path bug above, which affects the existing
-VS Code debugger whenever a Windows source path contains `\r`, `\n` or `\t`.
+The reference harness also found the path bug above, which no longer reproduces
+because the compiler escapes `.file` paths.
 
 ## Files
 

@@ -14,5 +14,7 @@ Rules:
   `kr16::ui::Window`.
 - The UI does not own OS timers, file handles, fonts or windows.
 
-The source files will be introduced as the mockup is ported, starting with the
-session boundary and then the Win32 backend for parity.
+The session boundary, the portable layout and painting, the text field, the
+help table, and both backends are implemented. `app.cpp` holds the state, hit
+testing, and painting; `run_win32.cpp` and `run_sdl.cpp` are the two entry
+points.

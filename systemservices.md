@@ -1,12 +1,11 @@
 # KR16 System Services (`SYS`) Specification
 
-Status: **normative interface; implementation is incremental**
+Status: **normative interface; all fourteen services implemented**
 
 This document defines the C-facing interface to KR16 host services. The
-instruction is now named `SYS` (previously `SYSCALL`). The VM implements the
-sandboxed file, time, random, and filesystem-information services below; the
-libc exposes a small stdio layer on top of them. See `docs/deferred.md` for the
-remaining C library gaps.
+instruction is `SYS`. The VM implements the sandboxed file, time, random, and
+filesystem-information services below; the libc exposes a small stdio layer on
+top of them. See `docs/deferred.md` for the remaining C library gaps.
 
 ## 1. Design decisions
 
@@ -55,9 +54,9 @@ reserved (currently `SYS_VERSION`, `SYS_TIME`, and `SYS_RANDOM`).
 
 The public header is `include/kr16/systemservices.h`. The types below are
 deliberately based on KR16 primitive sizes rather than `<stdint.h>`; on KR16
-`int` and pointers are 16 bits. The header currently contains declarations and
-ABI types; the `sys_*` wrappers will be supplied as each host service is
-implemented.
+`int` and pointers are 16 bits. The header contains the declarations and ABI
+types; the `sys_*` wrappers are in `resources/fileio.c`, which `kr16 build`
+compiles and links.
 
 ```c
 #ifndef KR16_SYSTEMSERVICES_H
@@ -381,8 +380,10 @@ should use the `sys_*` wrappers, not the intrinsic directly.
 
 All guest pointers in `arg[0..3]` are 16-bit guest addresses. The host validates
 each pointer against its declared buffer length. The block itself must be
-2-byte aligned and must not cross `0xEFFF`. Invalid blocks or pointers return
-`SYS_EFAULT`.
+2-byte aligned and must not cross `0xEFFF`. An invalid block returns
+`SYS_EFAULT`. A buffer that fails the guest-memory range check returns
+`SYS_EINVAL` from `SYS_READ`, `SYS_WRITE`, and `SYS_READDIR`, and `SYS_EFAULT`
+from `SYS_STAT` and `SYS_FSINFO`.
 
 ## 4. Service definitions
 
@@ -407,8 +408,8 @@ Returns `abi = 1`. Capability bits:
 | 4 | console file descriptors |
 | 5 | filesystem information/quota |
 
-Currently bit 4 is set by the VM; the file, time, random, and fsinfo bits are
-reported only when their services are implemented.
+Bit 4 is always set, as are bits 2 and 3. Bits 0, 1, and 5 are set unless
+`--no-host-fs` disables host file services.
 
 ### 4.2 `SYS_OPEN` (`1`)
 
@@ -540,8 +541,8 @@ struct sys_mkdir_args {
 };
 ```
 
-Creates one directory inside the sandbox. Parent directories must exist.
-Directory depth is limited to 16.
+Creates one directory inside the sandbox. Parent directories must exist. Depth
+is bounded only by the 255-byte guest path limit.
 
 ### 4.11 `SYS_READDIR` (`10`)
 
@@ -575,8 +576,9 @@ struct sys_time_result {
 };
 ```
 
-Returns **milliseconds since VM start**. This is monotonic and deterministic
-for tests; it is not a wall-clock service in ABI version 1.
+Returns **milliseconds since host services were created**, measured on a
+monotonic host clock. It is monotonic but not deterministic across runs; it is
+not a wall-clock service in ABI version 1.
 
 ### 4.13 `SYS_RANDOM` (`12`)
 
@@ -643,8 +645,9 @@ honor `--no-host-fs` and the policy below:
   control characters, symlinks/reparse points, reserved device names, alternate
   data streams, trailing dots/spaces, and names violating the portable filename
   policy.
-- Limits: 16 open files, 4096-byte transfers, 255-byte paths, directory depth
-  16, 1024 entries per directory.
+- Limits: 16 open files, 4096-byte transfers, 255-byte paths, 59-byte
+  directory entry names. Depth is bounded by the path limit; entries per
+  directory are not capped by the host layer.
 - Quota is the logical total of regular files under the sandbox, including
   pre-existing files.
 
@@ -677,6 +680,7 @@ struct sys_open_args open_args;
 struct sys_open_result open_result;
 struct sys_write_args write_args;
 struct sys_write_result write_result;
+struct sys_close_args close_args;
 char message[] = "hello\n";
 
 open_args.path = "/hello.txt";
@@ -690,17 +694,15 @@ if (sys_open(&open_args, &open_result) != SYS_OK) {
 write_args.fd = open_result.fd;
 write_args.buffer = message;
 write_args.count = sizeof(message) - 1;
+close_args.fd = open_result.fd;
 
 if (sys_write(&write_args, &write_result) != SYS_OK) {
-    sys_close(&(struct sys_close_args){open_result.fd});
+    sys_close(&close_args);
     return 2;
 }
 
-sys_close(&(struct sys_close_args){open_result.fd});
+sys_close(&close_args);
 ```
-
-Compound literals may not be supported by the current compiler; use a named
-`struct sys_close_args` object in portable code.
 
 ### 7.3 Direct assembly
 
@@ -725,10 +727,12 @@ block:
 3. `HostFs` sandbox and file services: implemented.
 4. Time, random, and filesystem-information services: implemented.
 5. C libc stdio wrappers (`fopen`, `fclose`, `fread`, `fwrite`, `fseek`,
-   `ftell`, `fgetc`, `fputc`, `fgets`, `fputs`, `remove`, `rename`):
-   implemented as an unbuffered subset.
-6. Remaining: buffered stdio, `fprintf`/`fscanf`, directory/stat convenience
-   functions in libc, standard streams, and the full POSIX wrapper surface.
+   `ftell`, `fgetc`, `fputc`, `fgets`, `fputs`, `remove`, `rename`, `fprintf`,
+   `fscanf`, `freopen` on ordinary streams, `tmpfile`, `setvbuf`, `ungetc`)
+   run over a buffered `FILE` with a 64-byte buffer; `stdin`, `stdout`, and
+   `stderr` are the standard streams.
+6. Remaining: `freopen` on the standard streams, directory/stat convenience
+   functions in libc, and the full POSIX wrapper surface.
 
 Service numbers and struct field order are stable. Add new fields only as
 previously reserved tail fields and bump `SYS_VERSION.abi` for incompatible

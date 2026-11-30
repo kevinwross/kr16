@@ -4,10 +4,11 @@ Research note. No product code was changed. All claims below were checked agains
 the 1.0.0 tree and a built `kr16.exe`; reproduction commands are in
 [Appendix A](#appendix-a--reproduction).
 
-> **Product status.** The windowed UI from `tools/mockup/` is now the approved
+> **Product status.** The windowed UI from `tools/mockup/` is the approved
 > product UI. The integration architecture, decisions and phase plan are in
-> [`ui-integration-plan.md`](ui-integration-plan.md). Phase 0 has started with
-> the portable `DebugSession` core and `include/kr16/ui` interfaces.
+> [`ui-integration-plan.md`](ui-integration-plan.md). The portable
+> `DebugSession` core, `include/kr16/ui` interfaces, and both backends are
+> implemented.
 
 ## 1. Short answer
 
@@ -136,23 +137,17 @@ pointing at the wrong function.
    `.debug_types` is only `name|size`. Every local is rendered as one 16-bit
    word. There is no way to expand `values[0..3]` or `p.x`/`p.y`; the probe shows
    `values=0x0000` and `p=0x0000` because only the first word is read.
-10. **The debug runtime is not faithful to `kr16 vm`.** The DAP loader never
-    writes `argc`/`argv` onto the stack, never installs the interrupt
-    acknowledge, and never feeds keyboard input
-    ([`load_program`](../../src/dap/dap_session.cpp#L514-L576)). `run_vm` does
+10. **The debug runtime is not fully faithful to `kr16 vm`.** The DAP loader
+    writes `argc`/`argv` and sets R1/R2, but never installs the interrupt
+    acknowledge and never feeds keyboard input
+    ([`load_program`](../../src/dap/dap_session.cpp#L714-L800)). `run_vm` does
     all three ([`runner.cpp:86`](../../src/vm/runner.cpp#L86-L131),
-    [`runner.cpp:170`](../../src/vm/runner.cpp#L170)). Programs using
-    `main(argc, argv)`, timers or `getchar()` behave differently under the
-    debugger than under `kr16 vm`.
-11. **Windows source paths are escape-mangled.** The compiler writes a raw path
-    into `.file` (for example `C:\Users\...\build\mock\demo.c`) and the
-    assembler's string unquoting interprets `\r`, `\n` and `\t`
-    ([`assembler.cpp:668`](../../src/asm/assembler.cpp#L668-L693)). The `\repos`
-    segment becomes a carriage return, so `.debug_sources` contains a path that
-    cannot be opened. The mockup hit this immediately; the fix is to emit
-    escaped backslashes or forward slashes in `.file`, or to stop
-    escape-processing `.file` paths. This also affects VS Code source
-    breakpoints on any path containing those sequences.
+    [`runner.cpp:170`](../../src/vm/runner.cpp#L170)). Programs using timers or
+    `getchar()` behave differently under the debugger than under `kr16 vm`.
+11. **Windows source paths are escaped by the compiler.** `.file` paths are
+    escaped with `escape_debug_path` (`src/cc/compiler.cpp`), so a `\repos`
+    segment no longer becomes a carriage return and `.debug_sources` holds an
+    openable path. The mockup's repair for the old raw-path form is a no-op.
 
 ### Why VS Code cannot express the requested interaction
 
